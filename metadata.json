@@ -1,0 +1,6 @@
+{
+  "name": "Ultimate Battle Arena",
+  "description": "Simulador 3D autónomo de combates basado en datos JSON, con IA táctica independiente, sistema modular de habilidades, arenas destructibles, editor de personajes, torneos y repeticiones deterministas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

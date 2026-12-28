@@ -1,0 +1,216 @@
+{
+  "id": "brasko_fragua",
+  "name": "Brasko, Herrero del Volcán",
+  "universe": "Arena Original",
+  "description": "Gigante que forja su armadura con lava.",
+  "stats": {
+    "health": 11628,
+    "mana": 6500,
+    "stamina": 10000,
+    "strength": 960,
+    "speed": 970,
+    "defense": 900,
+    "agility": 960,
+    "intelligence": 920
+  },
+  "combat": {
+    "aggression": 78,
+    "defensive_behavior": 52,
+    "preferred_distance": "close",
+    "combat_intelligence": 90
+  },
+  "visual": {
+    "primaryColor": "#7c2d12",
+    "secondaryColor": "#292524",
+    "accentColor": "#fbbf24",
+    "auraColor": "#f97316",
+    "weapon": "gauntlets",
+    "scale": 1,
+    "hasCape": false,
+    "silhouette": "heavy"
+  },
+  "transformations": [
+    {
+      "id": "fragua_encendida",
+      "name": "Fragua Encendida",
+      "hpThreshold": 0.65,
+      "powerMultiplier": 1.22,
+      "speedMultiplier": 1.15,
+      "defenseMultiplier": 1.11,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#7c2d12",
+      "accentColor": "#fde047",
+      "auraColor": "#f97316",
+      "eyeColor": "#fde047",
+      "fx": {
+        "aura": "llamas",
+        "particulas": "brasas",
+        "entrada": "erupcion",
+        "colores": [
+          "#f97316",
+          "#fde047"
+        ]
+      }
+    },
+    {
+      "id": "nucleo_fundido",
+      "name": "Núcleo Fundido",
+      "hpThreshold": 0.3,
+      "powerMultiplier": 1.45,
+      "speedMultiplier": 1.31,
+      "defenseMultiplier": 1.23,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#1c1917",
+      "accentColor": "#fbbf24",
+      "auraColor": "#dc2626",
+      "eyeColor": "#fbbf24",
+      "addHorns": true,
+      "fx": {
+        "aura": "cristales",
+        "particulas": "chispas",
+        "entrada": "sello",
+        "colores": [
+          "#dc2626",
+          "#fbbf24"
+        ]
+      }
+    }
+  ],
+  "abilities": [
+    {
+      "id": "yunque",
+      "name": "Puño Yunque",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1560,
+      "damageType": "fire",
+      "range": 5.5,
+      "cooldown": 2.8,
+      "mana_cost": 90,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1560,
+          "damageType": "fire"
+        },
+        {
+          "type": "knockback",
+          "force": 15
+        }
+      ],
+      "visual": {
+        "animation": "hammer_fist",
+        "color": "#fbbf24"
+      },
+      "description": "Golpe de fragua."
+    },
+    {
+      "id": "escoria",
+      "name": "Escoria Ardiente",
+      "category": "projectile",
+      "target": "enemy",
+      "damage": 1105,
+      "damageType": "fire",
+      "range": 20,
+      "cooldown": 3,
+      "mana_cost": 130,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1105,
+          "damageType": "fire"
+        },
+        {
+          "type": "burn",
+          "duration": 3,
+          "damagePerSecond": 90,
+          "damageType": "fire"
+        }
+      ],
+      "visual": {
+        "animation": "shoot",
+        "color": "#f97316"
+      },
+      "description": "Lava lanzada."
+    },
+    {
+      "id": "temblor",
+      "name": "Temblor del Taller",
+      "category": "aoe",
+      "target": "area",
+      "damage": 1820,
+      "damageType": "physical",
+      "range": 7.5,
+      "cooldown": 6.5,
+      "mana_cost": 290,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1820,
+          "damageType": "physical"
+        },
+        {
+          "type": "knockback",
+          "force": 14
+        }
+      ],
+      "visual": {
+        "animation": "slam",
+        "color": "#a8a29e",
+        "effect": "shockwave_dome"
+      },
+      "description": "Parte el suelo.",
+      "radius": 7.5
+    },
+    {
+      "id": "geiser",
+      "name": "Géiser de Magma",
+      "category": "magic",
+      "target": "enemy",
+      "damage": 1950,
+      "damageType": "fire",
+      "range": 20,
+      "cooldown": 9,
+      "mana_cost": 380,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1950,
+          "damageType": "fire"
+        }
+      ],
+      "visual": {
+        "animation": "charge",
+        "color": "#dc2626",
+        "effect": "energy_geyser"
+      },
+      "description": "Erupción bajo el rival."
+    },
+    {
+      "id": "temple",
+      "name": "Temple de Acero",
+      "category": "defense",
+      "target": "self",
+      "damage": 0,
+      "damageType": "physical",
+      "range": 0,
+      "cooldown": 12,
+      "mana_cost": 300,
+      "effects": [
+        {
+          "type": "shield",
+          "value": 1200,
+          "duration": 3.5
+        }
+      ],
+      "visual": {
+        "animation": "guard",
+        "color": "#fbbf24"
+      },
+      "description": "Se blinda."
+    }
+  ],
+  "ai_profile": "balanced"
+}

@@ -1,0 +1,296 @@
+{
+  "id": "ysolde_jardinera",
+  "name": "Ysolde, la Jardinera",
+  "universe": "Arena Original",
+  "description": "Su bastón despierta hasta volverse guadaña.",
+  "stats": {
+    "health": 12200,
+    "mana": 6800,
+    "stamina": 10000,
+    "strength": 990,
+    "speed": 970,
+    "defense": 920,
+    "agility": 950,
+    "intelligence": 940
+  },
+  "combat": {
+    "aggression": 78,
+    "defensive_behavior": 52,
+    "preferred_distance": "close",
+    "combat_intelligence": 90
+  },
+  "visual": {
+    "primaryColor": "#3f6212",
+    "secondaryColor": "#1c1917",
+    "accentColor": "#d9f99d",
+    "auraColor": "#86efac",
+    "weapon": "staff",
+    "scale": 1,
+    "hasCape": true,
+    "silhouette": "standard"
+  },
+  "transformations": [
+    {
+      "id": "brote",
+      "name": "Brote",
+      "hpThreshold": 0.65,
+      "powerMultiplier": 1.25,
+      "speedMultiplier": 1.15,
+      "defenseMultiplier": 1.12,
+      "healPercent": 0.05,
+      "weapon": "spear",
+      "auraColor": "#86efac",
+      "fx": {
+        "aura": "petalos",
+        "particulas": "hojas",
+        "entrada": "torbellino"
+      }
+    },
+    {
+      "id": "bosque",
+      "name": "Bosque Despierto",
+      "hpThreshold": 0.3,
+      "powerMultiplier": 1.55,
+      "speedMultiplier": 1.33,
+      "defenseMultiplier": 1.27,
+      "healPercent": 0.05,
+      "weapon": "scythe",
+      "auraColor": "#22c55e",
+      "fx": {
+        "aura": "cristales",
+        "particulas": "esquirlas",
+        "entrada": "erupcion"
+      },
+      "scaleBoost": 1.2,
+      "addCrown": true
+    }
+  ],
+  "abilities": [
+    {
+      "id": "vara",
+      "name": "Golpe de Vara",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1456,
+      "damageType": "physical",
+      "range": 5.5,
+      "cooldown": 2.5,
+      "mana_cost": 70,
+      "minStage": 0,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1456,
+          "damageType": "physical"
+        },
+        {
+          "type": "knockback",
+          "force": 13
+        }
+      ],
+      "visual": {
+        "animation": "slash",
+        "color": "#d9f99d",
+        "fx": {
+          "forma": "punos",
+          "elemento": "tierra"
+        }
+      },
+      "description": "Golpe de Vara",
+      "maxStage": 0
+    },
+    {
+      "id": "semillas",
+      "name": "Lluvia de Semillas",
+      "category": "projectile",
+      "target": "enemy",
+      "damage": 1232,
+      "damageType": "poison",
+      "range": 22,
+      "cooldown": 3,
+      "mana_cost": 130,
+      "minStage": 0,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1232,
+          "damageType": "poison"
+        }
+      ],
+      "visual": {
+        "animation": "cast",
+        "color": "#a3e635",
+        "fx": {
+          "forma": "lluvia",
+          "elemento": "veneno"
+        }
+      },
+      "description": "Lluvia de Semillas"
+    },
+    {
+      "id": "sismo",
+      "name": "Raíz Sísmica",
+      "category": "aoe",
+      "target": "area",
+      "damage": 1848,
+      "damageType": "physical",
+      "range": 7,
+      "cooldown": 7,
+      "mana_cost": 280,
+      "minStage": 0,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1848,
+          "damageType": "physical"
+        },
+        {
+          "type": "knockback",
+          "force": 13
+        }
+      ],
+      "visual": {
+        "animation": "slam",
+        "color": "#a16207",
+        "fx": {
+          "forma": "explosion",
+          "elemento": "tierra"
+        }
+      },
+      "description": "Raíz Sísmica",
+      "radius": 7
+    },
+    {
+      "id": "aguijon",
+      "name": "Aguijón Verde",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1680,
+      "damageType": "poison",
+      "range": 6,
+      "cooldown": 2.6,
+      "mana_cost": 100,
+      "minStage": 1,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1680,
+          "damageType": "poison"
+        },
+        {
+          "type": "knockback",
+          "force": 13
+        }
+      ],
+      "visual": {
+        "animation": "thrust",
+        "color": "#4ade80",
+        "fx": {
+          "forma": "lanzas",
+          "elemento": "veneno"
+        }
+      },
+      "description": "Aguijón Verde",
+      "maxStage": 1
+    },
+    {
+      "id": "zarzas",
+      "name": "Prisión de Zarzas",
+      "category": "control",
+      "target": "enemy",
+      "damage": 1232,
+      "damageType": "poison",
+      "range": 18,
+      "cooldown": 9,
+      "mana_cost": 320,
+      "minStage": 1,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1232,
+          "damageType": "poison"
+        },
+        {
+          "type": "stun",
+          "duration": 1.2
+        }
+      ],
+      "visual": {
+        "animation": "cast",
+        "color": "#166534",
+        "fx": {
+          "forma": "cadenas",
+          "elemento": "tierra"
+        }
+      },
+      "description": "Prisión de Zarzas"
+    },
+    {
+      "id": "siega",
+      "name": "Siega del Bosque",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 2128,
+      "damageType": "dark",
+      "range": 6.5,
+      "cooldown": 3,
+      "mana_cost": 160,
+      "minStage": 2,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 2128,
+          "damageType": "dark"
+        },
+        {
+          "type": "knockback",
+          "force": 13
+        }
+      ],
+      "visual": {
+        "animation": "spin",
+        "color": "#22c55e",
+        "fx": {
+          "forma": "media_luna",
+          "elemento": "viento"
+        }
+      },
+      "description": "Siega del Bosque"
+    },
+    {
+      "id": "primavera",
+      "name": "Última Primavera",
+      "category": "beam",
+      "target": "enemy",
+      "damage": 3024,
+      "damageType": "holy",
+      "range": 28,
+      "cooldown": 10,
+      "mana_cost": 500,
+      "minStage": 2,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 3024,
+          "damageType": "holy"
+        },
+        {
+          "type": "knockback",
+          "force": 13
+        }
+      ],
+      "visual": {
+        "animation": "energy_push",
+        "color": "#fde68a",
+        "fx": {
+          "forma": "espiral",
+          "elemento": "luz"
+        }
+      },
+      "description": "Última Primavera",
+      "duration": 2.4,
+      "powerScale": 2
+    }
+  ],
+  "ai_profile": "balanced"
+}

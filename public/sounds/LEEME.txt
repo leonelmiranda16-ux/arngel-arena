@@ -1,0 +1,6 @@
+Para usar tus propios sonidos, copia aquí archivos .mp3 con estos nombres exactos:
+golpe, golpe_fuerte, critico, corte, bloqueo, teletransporte, rayo, choque_rayos,
+transformacion, explosion, derrumbe, ko, desgarro, curacion, cuenta, inicio, choque,
+dominio, remate, victoria, trueno, ring_out
+Ejemplo: golpe.mp3. Si falta alguno, el juego usa el sonido generado.
+La primera vez que suena cada uno todavía se oye el generado, mientras se carga.

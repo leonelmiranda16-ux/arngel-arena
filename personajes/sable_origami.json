@@ -1,0 +1,212 @@
+{
+  "id": "sable_origami",
+  "name": "Ilse, Duelista de Papel",
+  "universe": "Arena Original",
+  "description": "Sombra elegante que pelea con hojas plegadas.",
+  "stats": {
+    "health": 11628,
+    "mana": 6500,
+    "stamina": 10000,
+    "strength": 960,
+    "speed": 970,
+    "defense": 900,
+    "agility": 960,
+    "intelligence": 920
+  },
+  "combat": {
+    "aggression": 78,
+    "defensive_behavior": 52,
+    "preferred_distance": "close",
+    "combat_intelligence": 90
+  },
+  "visual": {
+    "primaryColor": "#1c1917",
+    "secondaryColor": "#e7e5e4",
+    "accentColor": "#e11d48",
+    "auraColor": "#a8a29e",
+    "weapon": "dual_blades",
+    "scale": 1,
+    "hasCape": true,
+    "silhouette": "slender"
+  },
+  "transformations": [
+    {
+      "id": "mil_pliegues",
+      "name": "Mil Pliegues",
+      "hpThreshold": 0.65,
+      "powerMultiplier": 1.22,
+      "speedMultiplier": 1.15,
+      "defenseMultiplier": 1.11,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#44403c",
+      "accentColor": "#e11d48",
+      "auraColor": "#f5f5f4",
+      "eyeColor": "#e11d48",
+      "fx": {
+        "aura": "petalos",
+        "particulas": "papel",
+        "entrada": "torbellino",
+        "colores": [
+          "#f5f5f4",
+          "#e11d48"
+        ]
+      }
+    },
+    {
+      "id": "tinta_viva",
+      "name": "Tinta Viva",
+      "hpThreshold": 0.3,
+      "powerMultiplier": 1.45,
+      "speedMultiplier": 1.31,
+      "defenseMultiplier": 1.23,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#09090b",
+      "accentColor": "#e11d48",
+      "auraColor": "#18181b",
+      "eyeColor": "#e11d48",
+      "addWings": true,
+      "fx": {
+        "aura": "sombras",
+        "particulas": "papel",
+        "entrada": "implosion",
+        "colores": [
+          "#18181b",
+          "#e11d48"
+        ]
+      }
+    }
+  ],
+  "abilities": [
+    {
+      "id": "corte_plegado",
+      "name": "Corte Plegado",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1365,
+      "damageType": "physical",
+      "range": 5.5,
+      "cooldown": 2.2,
+      "mana_cost": 80,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1365,
+          "damageType": "physical"
+        }
+      ],
+      "visual": {
+        "animation": "flurry",
+        "color": "#f5f5f4"
+      },
+      "description": "Ráfaga de filos."
+    },
+    {
+      "id": "grullas",
+      "name": "Bandada de Grullas",
+      "category": "projectile",
+      "target": "enemy",
+      "damage": 1170,
+      "damageType": "arcane",
+      "range": 22,
+      "cooldown": 3,
+      "mana_cost": 140,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1170,
+          "damageType": "arcane"
+        }
+      ],
+      "visual": {
+        "animation": "slash",
+        "color": "#fecdd3"
+      },
+      "description": "Filos de papel."
+    },
+    {
+      "id": "paso_tinta",
+      "name": "Paso de Tinta",
+      "category": "teleport",
+      "target": "enemy",
+      "damage": 0,
+      "damageType": "dark",
+      "range": 20,
+      "cooldown": 6,
+      "mana_cost": 200,
+      "effects": [
+        {
+          "type": "teleport"
+        },
+        {
+          "type": "stun",
+          "duration": 0.6
+        }
+      ],
+      "visual": {
+        "animation": "warp_strike",
+        "color": "#18181b"
+      },
+      "description": "Aparece detrás."
+    },
+    {
+      "id": "ciclon",
+      "name": "Ciclón de Páginas",
+      "category": "aoe",
+      "target": "area",
+      "damage": 1755,
+      "damageType": "dark",
+      "range": 6.5,
+      "cooldown": 6,
+      "mana_cost": 280,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1755,
+          "damageType": "dark"
+        },
+        {
+          "type": "knockback",
+          "force": 12
+        }
+      ],
+      "visual": {
+        "animation": "spin",
+        "color": "#e11d48",
+        "effect": "blade_cyclone"
+      },
+      "description": "Remolino cortante.",
+      "radius": 6.5
+    },
+    {
+      "id": "sello",
+      "name": "Sello Final",
+      "category": "magic",
+      "target": "enemy",
+      "damage": 2340,
+      "damageType": "dark",
+      "range": 24,
+      "cooldown": 10,
+      "mana_cost": 450,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 2340,
+          "damageType": "dark"
+        },
+        {
+          "type": "knockback",
+          "force": 16
+        }
+      ],
+      "visual": {
+        "animation": "cast",
+        "color": "#e11d48",
+        "effect": "arcane_sigil"
+      },
+      "description": "Sello de tinta."
+    }
+  ],
+  "ai_profile": "balanced"
+}

@@ -1,0 +1,368 @@
+{
+  "id": "vael_prisma",
+  "name": "Vael, el Prisma de Mil Formas",
+  "universe": "Arena Original",
+  "description": "Siete evoluciones, cada una con arma y efectos propios.",
+  "stats": {
+    "health": 11628,
+    "mana": 6500,
+    "stamina": 10000,
+    "strength": 960,
+    "speed": 970,
+    "defense": 900,
+    "agility": 960,
+    "intelligence": 920
+  },
+  "combat": {
+    "aggression": 78,
+    "defensive_behavior": 52,
+    "preferred_distance": "close",
+    "combat_intelligence": 90
+  },
+  "visual": {
+    "primaryColor": "#7c2d12",
+    "secondaryColor": "#292524",
+    "accentColor": "#fbbf24",
+    "auraColor": "#f97316",
+    "weapon": "club",
+    "scale": 1,
+    "hasCape": false,
+    "silhouette": "heavy"
+  },
+  "transformations": [
+    {
+      "id": "chispa",
+      "name": "Forma Chispa",
+      "hpThreshold": 0.9,
+      "powerMultiplier": 1.04,
+      "speedMultiplier": 1.03,
+      "defenseMultiplier": 1.02,
+      "healPercent": 0.02,
+      "weapon": "claws",
+      "auraColor": "#fde047",
+      "accentColor": "#ffffff",
+      "fx": {
+        "aura": "estrella:orbita",
+        "particulas": "estrella:ascenso",
+        "accesorios": [
+          "estrella:orbita"
+        ],
+        "entrada": "estrella:estallido",
+        "pose": "desafio",
+        "colores": [
+          "#fde047",
+          "#ffffff"
+        ]
+      }
+    },
+    {
+      "id": "filo",
+      "name": "Forma Filo",
+      "hpThreshold": 0.77,
+      "powerMultiplier": 1.1,
+      "speedMultiplier": 1.07,
+      "defenseMultiplier": 1.05,
+      "healPercent": 0.02,
+      "weapon": "rapier",
+      "auraColor": "#93c5fd",
+      "accentColor": "#e0f2fe",
+      "fx": {
+        "aura": "espada:cinturon",
+        "particulas": "hoja:caida",
+        "accesorios": [
+          "espada:abanico"
+        ],
+        "entrada": "espada:convergencia",
+        "pose": "alzar_arma",
+        "colores": [
+          "#93c5fd",
+          "#e0f2fe"
+        ]
+      }
+    },
+    {
+      "id": "marea",
+      "name": "Forma Marea",
+      "hpThreshold": 0.64,
+      "powerMultiplier": 1.16,
+      "speedMultiplier": 1.11,
+      "defenseMultiplier": 1.08,
+      "healPercent": 0.02,
+      "weapon": "trident",
+      "auraColor": "#22d3ee",
+      "accentColor": "#155e75",
+      "fx": {
+        "aura": "anillo:helice",
+        "particulas": "orbe:ascenso",
+        "accesorios": [
+          "orbe:brazos",
+          "anillo:halo"
+        ],
+        "entrada": "anillo:helice",
+        "pose": "meditar",
+        "colores": [
+          "#22d3ee",
+          "#155e75"
+        ]
+      }
+    },
+    {
+      "id": "forja",
+      "name": "Forma Forja",
+      "hpThreshold": 0.5,
+      "powerMultiplier": 1.22,
+      "speedMultiplier": 1.15,
+      "defenseMultiplier": 1.11,
+      "healPercent": 0.02,
+      "weapon": "hammer",
+      "auraColor": "#f97316",
+      "accentColor": "#fbbf24",
+      "fx": {
+        "aura": "llama:suelo",
+        "particulas": "roca:ascenso",
+        "accesorios": [
+          "escudo:orbita",
+          "engranaje:hombros"
+        ],
+        "entrada": "roca:estallido",
+        "pose": "rugido",
+        "colores": [
+          "#f97316",
+          "#fbbf24"
+        ]
+      }
+    },
+    {
+      "id": "selva",
+      "name": "Forma Selva",
+      "hpThreshold": 0.37,
+      "powerMultiplier": 1.28,
+      "speedMultiplier": 1.19,
+      "defenseMultiplier": 1.14,
+      "healPercent": 0.02,
+      "weapon": "sickles",
+      "auraColor": "#84cc16",
+      "accentColor": "#365314",
+      "fx": {
+        "aura": "hueso:pulso",
+        "particulas": "pluma:caida",
+        "accesorios": [
+          "hueso:cola",
+          "lanza:hombros",
+          "ojo:corona"
+        ],
+        "entrada": "hueso:pilar",
+        "pose": "agazapado",
+        "colores": [
+          "#84cc16",
+          "#365314"
+        ]
+      }
+    },
+    {
+      "id": "tormenta",
+      "name": "Forma Tormenta",
+      "hpThreshold": 0.25,
+      "powerMultiplier": 1.34,
+      "speedMultiplier": 1.23,
+      "defenseMultiplier": 1.17,
+      "healPercent": 0.02,
+      "weapon": "axe",
+      "auraColor": "#a78bfa",
+      "accentColor": "#fef08a",
+      "fx": {
+        "aura": "rayo:tormenta",
+        "particulas": "rayo:cupula",
+        "accesorios": [
+          "rayo:corona",
+          "lanza:abanico",
+          "cristal:brazos"
+        ],
+        "entrada": "rayo:lluvia",
+        "pose": "brazos_al_cielo",
+        "colores": [
+          "#a78bfa",
+          "#fef08a"
+        ]
+      }
+    },
+    {
+      "id": "eclipse",
+      "name": "Forma Eclipse",
+      "hpThreshold": 0.12,
+      "powerMultiplier": 1.4,
+      "speedMultiplier": 1.27,
+      "defenseMultiplier": 1.2,
+      "healPercent": 0.02,
+      "weapon": "bow",
+      "auraColor": "#f43f5e",
+      "accentColor": "#581c87",
+      "fx": {
+        "aura": "orbe:cupula",
+        "particulas": "cristal:helice",
+        "accesorios": [
+          "espada:halo",
+          "ojo:orbita",
+          "pergamino:cola",
+          "cristal:corona"
+        ],
+        "entrada": "orbe:convergencia",
+        "pose": "elevacion",
+        "colores": [
+          "#f43f5e",
+          "#581c87"
+        ]
+      }
+    }
+  ],
+  "abilities": [
+    {
+      "id": "yunque",
+      "name": "Puño Yunque",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1560,
+      "damageType": "fire",
+      "range": 5.5,
+      "cooldown": 2.8,
+      "mana_cost": 90,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1560,
+          "damageType": "fire"
+        },
+        {
+          "type": "knockback",
+          "force": 15
+        }
+      ],
+      "visual": {
+        "animation": "hammer_fist",
+        "color": "#fbbf24",
+        "fx": {
+          "forma": "roca:recto"
+        }
+      },
+      "description": "Golpe de fragua."
+    },
+    {
+      "id": "escoria",
+      "name": "Escoria Ardiente",
+      "category": "projectile",
+      "target": "enemy",
+      "damage": 1105,
+      "damageType": "fire",
+      "range": 20,
+      "cooldown": 3,
+      "mana_cost": 130,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1105,
+          "damageType": "fire"
+        },
+        {
+          "type": "burn",
+          "duration": 3,
+          "damagePerSecond": 90,
+          "damageType": "fire"
+        }
+      ],
+      "visual": {
+        "animation": "shoot",
+        "color": "#f97316",
+        "fx": {
+          "forma": "estrella:boomerang"
+        }
+      },
+      "description": "Lava lanzada."
+    },
+    {
+      "id": "temblor",
+      "name": "Temblor del Taller",
+      "category": "aoe",
+      "target": "area",
+      "damage": 1820,
+      "damageType": "physical",
+      "range": 7.5,
+      "cooldown": 6.5,
+      "mana_cost": 290,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1820,
+          "damageType": "physical"
+        },
+        {
+          "type": "knockback",
+          "force": 14
+        }
+      ],
+      "visual": {
+        "animation": "slam",
+        "color": "#a8a29e",
+        "effect": "shockwave_dome",
+        "fx": {
+          "forma": "anillo:zigzag"
+        }
+      },
+      "description": "Parte el suelo.",
+      "radius": 7.5
+    },
+    {
+      "id": "geiser",
+      "name": "Géiser de Magma",
+      "category": "magic",
+      "target": "enemy",
+      "damage": 1950,
+      "damageType": "fire",
+      "range": 20,
+      "cooldown": 9,
+      "mana_cost": 380,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1950,
+          "damageType": "fire"
+        }
+      ],
+      "visual": {
+        "animation": "charge",
+        "color": "#dc2626",
+        "effect": "energy_geyser",
+        "fx": {
+          "forma": "engranaje:orbita"
+        }
+      },
+      "description": "Erupción bajo el rival."
+    },
+    {
+      "id": "temple",
+      "name": "Temple de Acero",
+      "category": "defense",
+      "target": "self",
+      "damage": 0,
+      "damageType": "physical",
+      "range": 0,
+      "cooldown": 12,
+      "mana_cost": 300,
+      "effects": [
+        {
+          "type": "shield",
+          "value": 1200,
+          "duration": 3.5
+        }
+      ],
+      "visual": {
+        "animation": "guard",
+        "color": "#fbbf24",
+        "fx": {
+          "forma": "lanza:lluvia"
+        }
+      },
+      "description": "Se blinda."
+    }
+  ],
+  "ai_profile": "balanced"
+}

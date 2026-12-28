@@ -1,0 +1,221 @@
+{
+  "id": "maren_coral",
+  "name": "Maren, Guardiana de las Mareas",
+  "universe": "Arena Original",
+  "description": "Lancera que convierte el aire en mar.",
+  "stats": {
+    "health": 12326,
+    "mana": 6500,
+    "stamina": 10000,
+    "strength": 960,
+    "speed": 970,
+    "defense": 900,
+    "agility": 960,
+    "intelligence": 920
+  },
+  "combat": {
+    "aggression": 78,
+    "defensive_behavior": 52,
+    "preferred_distance": "close",
+    "combat_intelligence": 90
+  },
+  "visual": {
+    "primaryColor": "#0f766e",
+    "secondaryColor": "#134e4a",
+    "accentColor": "#f0abfc",
+    "auraColor": "#2dd4bf",
+    "weapon": "spear",
+    "scale": 1,
+    "hasCape": false,
+    "silhouette": "slender"
+  },
+  "transformations": [
+    {
+      "id": "marea_viva",
+      "name": "Marea Viva",
+      "hpThreshold": 0.65,
+      "powerMultiplier": 1.22,
+      "speedMultiplier": 1.15,
+      "defenseMultiplier": 1.11,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#155e75",
+      "accentColor": "#e0f2fe",
+      "auraColor": "#22d3ee",
+      "eyeColor": "#e0f2fe",
+      "fx": {
+        "aura": "liquida",
+        "particulas": "burbujas",
+        "entrada": "columna",
+        "colores": [
+          "#22d3ee",
+          "#e0f2fe"
+        ]
+      }
+    },
+    {
+      "id": "corazon_abisal",
+      "name": "Corazón Abisal",
+      "hpThreshold": 0.3,
+      "powerMultiplier": 1.45,
+      "speedMultiplier": 1.31,
+      "defenseMultiplier": 1.23,
+      "healPercent": 0.05,
+      "scaleBoost": 1.08,
+      "primaryColor": "#1e1b4b",
+      "accentColor": "#f0abfc",
+      "auraColor": "#4f46e5",
+      "eyeColor": "#f0abfc",
+      "addCrown": true,
+      "fx": {
+        "aura": "cristales",
+        "particulas": "burbujas",
+        "entrada": "lluvia",
+        "colores": [
+          "#4f46e5",
+          "#f0abfc"
+        ]
+      }
+    }
+  ],
+  "abilities": [
+    {
+      "id": "arpon",
+      "name": "Arpón de Coral",
+      "category": "melee",
+      "target": "enemy",
+      "damage": 1516,
+      "damageType": "physical",
+      "range": 6,
+      "cooldown": 2.6,
+      "mana_cost": 90,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1516,
+          "damageType": "physical"
+        },
+        {
+          "type": "knockback",
+          "force": 11
+        }
+      ],
+      "visual": {
+        "animation": "thrust",
+        "color": "#f0abfc"
+      },
+      "description": "Estocada."
+    },
+    {
+      "id": "latigo",
+      "name": "Látigo de Marea",
+      "category": "projectile",
+      "target": "enemy",
+      "damage": 1213,
+      "damageType": "ice",
+      "range": 20,
+      "cooldown": 2.8,
+      "mana_cost": 130,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1213,
+          "damageType": "ice"
+        }
+      ],
+      "visual": {
+        "animation": "spin",
+        "color": "#22d3ee",
+        "effect": "wind_gust"
+      },
+      "description": "Ola cortante."
+    },
+    {
+      "id": "remolino",
+      "name": "Remolino",
+      "category": "aoe",
+      "target": "area",
+      "damage": 1860,
+      "damageType": "arcane",
+      "range": 7,
+      "cooldown": 6,
+      "mana_cost": 280,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 1860,
+          "damageType": "arcane"
+        },
+        {
+          "type": "knockback",
+          "force": 14
+        }
+      ],
+      "visual": {
+        "animation": "spin",
+        "color": "#2dd4bf",
+        "effect": "tornado"
+      },
+      "description": "Torbellino de agua.",
+      "radius": 7
+    },
+    {
+      "id": "prision",
+      "name": "Prisión de Escarcha",
+      "category": "control",
+      "target": "enemy",
+      "damage": 965,
+      "damageType": "ice",
+      "range": 14,
+      "cooldown": 11,
+      "mana_cost": 340,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 965,
+          "damageType": "ice"
+        },
+        {
+          "type": "freeze",
+          "duration": 1.4
+        }
+      ],
+      "visual": {
+        "animation": "cast",
+        "color": "#bae6fd",
+        "effect": "frost_nova"
+      },
+      "description": "Congela."
+    },
+    {
+      "id": "leviatan",
+      "name": "Canto del Leviatán",
+      "category": "beam",
+      "target": "enemy",
+      "damage": 2618,
+      "damageType": "arcane",
+      "range": 28,
+      "cooldown": 9,
+      "mana_cost": 450,
+      "effects": [
+        {
+          "type": "damage",
+          "value": 2618,
+          "damageType": "arcane"
+        },
+        {
+          "type": "knockback",
+          "force": 17
+        }
+      ],
+      "visual": {
+        "animation": "energy_push",
+        "color": "#4f46e5"
+      },
+      "description": "Torrente abisal.",
+      "duration": 2.4,
+      "powerScale": 2
+    }
+  ],
+  "ai_profile": "balanced"
+}
