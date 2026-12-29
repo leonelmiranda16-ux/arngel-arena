@@ -155,10 +155,29 @@ export class CombatFx {
     const aura = new THREE.Color(f.activeForm?.auraColor ?? f.definition.visual?.auraColor ?? '#38bdf8');
     const rig = this.rig;
     const state = rig.shownState;
-    const attacking = state.startsWith('attack_') && f.hp > 0;
-    const armed = Boolean(rig.weaponRight) && rig.weaponStyle !== 'gauntlets' && rig.weaponStyle !== 'pistols';
-    const kicking = state === 'attack_kick' || state === 'attack_axe_kick' || state === 'attack_rapid_kicks' || state === 'attack_flying_knee';
-    const flurry = state === 'attack_flurry';
+    const attacking =
+      (state.startsWith('attack_') ||
+        state === 'spin' ||
+        state === 'warp_strike' ||
+        state === 'dive' ||
+        state === 'slam') &&
+      f.hp > 0;
+    const armed = Boolean(rig.weaponRight) && rig.weaponStyle !== 'gauntlets' && rig.weaponStyle !== 'pistols' && rig.weaponStyle !== 'bow';
+    const dualWield =
+      rig.weaponStyle === 'dual_blades' ||
+      rig.weaponStyle === 'daggers' ||
+      rig.weaponStyle === 'claws' ||
+      rig.weaponStyle === 'sickles';
+    const kicking =
+      state === 'attack_kick' ||
+      state === 'attack_axekick' ||
+      state === 'attack_rapidkick' ||
+      state === 'attack_knee';
+    const flurry =
+      state === 'attack_flurry' ||
+      state === 'attack_hammer' ||
+      state === 'spin' ||
+      state === 'slam';
     if (rig.weaponRight !== this.currentWeapon) {
       this.currentWeapon = rig.weaponRight;
       this.drop(this.trails.weapon.mesh, this.trails.weapon.mesh.material as THREE.Material);
@@ -166,7 +185,7 @@ export class CombatFx {
     }
     this.updateTrail(this.trails.weapon, attacking && armed && !kicking, aura);
     this.updateTrail(this.trails.right, attacking && !armed && !kicking, aura);
-    this.updateTrail(this.trails.left, flurry || (attacking && rig.weaponStyle === 'dual_blades'), aura);
+    this.updateTrail(this.trails.left, attacking && (flurry || dualWield || state === 'attack_cross' || state === 'attack_uppercut'), aura);
     this.updateTrail(this.trails.foot, attacking && kicking, aura);
 
     this.burstCooldown -= dt;

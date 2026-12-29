@@ -54,7 +54,7 @@ export default function App() {
   const [rankings, setRankings] = useState<RankingState>(() => loadRankingsFromStorage());
   const [selectedIds, setSelectedIds] = useState<[string, string]>(() => {
     const list = loadCharactersFromStorage();
-    return [list[0]?.id ?? 'dante', list[1]?.id ?? list[0]?.id ?? 'alucard'];
+    return [list[0]?.id ?? '', list[1]?.id ?? list[0]?.id ?? ''];
   });
   const [selectedArenaId, setSelectedArenaId] = useState<string>(() => loadArenasFromStorage()[0]?.id ?? 'colosseum');
   const [ruleMode, setRuleMode] = useState<BattleRuleMode>('original');
@@ -97,9 +97,11 @@ export default function App() {
   const handleDeleteCharacter = (id: string) => {
     setCharacters((prev) => {
       const next = prev.filter((c) => c.id !== id);
-      if (selectedIds[0] === id && next[0]) {
+      if (next.length === 0) {
+        setSelectedIds(['', '']);
+      } else if (selectedIds[0] === id) {
         setSelectedIds([next[0].id, selectedIds[1] === id ? (next[1]?.id ?? next[0].id) : selectedIds[1]]);
-      } else if (selectedIds[1] === id && next[0]) {
+      } else if (selectedIds[1] === id) {
         setSelectedIds([selectedIds[0], next[1]?.id ?? next[0].id]);
       }
       return next;
@@ -108,7 +110,10 @@ export default function App() {
 
   const handleImportCharacter = (char: CharacterDefinition) => {
     handleSaveCharacter(char);
-    setSelectedIds((prev) => [prev[0], char.id]);
+    setSelectedIds((prev) => {
+      if (!prev[0]) return [char.id, char.id];
+      return [prev[0], char.id];
+    });
     setTab('arena');
   };
 
@@ -235,6 +240,8 @@ export default function App() {
             onChangeRuleMode={setRuleMode}
             onChangeSeed={setSeed}
             onBattleFinished={handleBattleFinished}
+            onOpenImport={() => setImportOpen(true)}
+            onOpenCharacters={() => setTab('characters')}
           />
         )}
 

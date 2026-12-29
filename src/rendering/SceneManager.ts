@@ -75,6 +75,9 @@ const _tmpEnd = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
 const _tmpPerp = new THREE.Vector3();
 const _upVec = new THREE.Vector3(0, 1, 0);
+const _tmpActionFocus = new THREE.Vector3();
+const _tmpActionTarget = new THREE.Vector3();
+const _tmpActionSide = new THREE.Vector3();
 
 function detectSoftwareGl(): boolean {
   try {
@@ -137,6 +140,9 @@ export class SceneManager {
   private detachedParts: DetachedPartVisual[] = [];
   private cameraMode: CameraMode = 'dynamic';
   private camYaw = 0;
+  private orbitalAngle = 0.65;
+  private actionFocusIdx = 0;
+  private actionFocusTimer = 0;
   private propRenderer: PropRenderer | null = null;
   private scatter: ArenaScatter | null = null;
   private shakeIntensity = 0;
@@ -312,6 +318,17 @@ export class SceneManager {
     this.scene.add(this.builtArena.group);
     this.scatter = new ArenaScatter(this.scene, arena);
     this.ensureDomainDome(arena.radius);
+  }
+
+  public renderIdle(elapsed: number): void {
+    const angle = elapsed * 0.14;
+    this.camera.position.set(Math.sin(angle) * 34, 13.5 + Math.sin(elapsed * 0.35) * 1.4, Math.cos(angle) * 34);
+    this.camera.lookAt(0, 2.2, 0);
+    if (this.composer && !this.isSoftwareGl) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private ensureDomainDome(arenaRadius: number): void {
@@ -3480,10 +3497,16 @@ export class SceneManager {
       snapshot.meteors.length > 0 ||
       Boolean(snapshot.beamClash) ||
       Boolean(snapshot.domainExpansion);
+    const isTanteo = snapshot.intensityPhase === 'tanteo';
     const isWarmup = snapshot.intensityPhase === 'warmup';
     const isClimax = snapshot.intensityPhase === 'climax';
 
-    const targetFov = snapshot.beamClash ? 53 : hasBigPower ? 50 : isWarmup ? 43 : isClimax ? 47 : 45;
+    const targetFov =
+      this.cameraMode === 'dynamic_action'
+        ? snapshot.beamClash ? 64 : hasBigPower ? 60 : isTanteo ? 52 : isClimax ? 59 : 56
+        : this.cameraMode === 'dynamic_aerial'
+          ? snapshot.beamClash ? 54 : hasBigPower ? 51 : 47
+          : snapshot.beamClash ? 53 : hasBigPower ? 50 : isTanteo ? 42 : isWarmup ? 44 : isClimax ? 47 : 45.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.08) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, damp);
       this.camera.updateProjectionMatrix();
@@ -3497,14 +3520,10 @@ export class SceneManager {
 
     if (this.cameraMode === 'overhead') {
       _tmpCamGoal.set(_tmpMid.x, Math.max(22, 16 + sep * 0.9 + maxAlt * 1.1), _tmpMid.z + 8);
-    } else if (this.cameraMode === 'side') {
-      const dist = Math.max(12, Math.min(snapshot.arena.radius * 0.92, sep * 1.1 + 5.2));
-      _tmpCamGoal.set(
-        _tmpMid.x + _tmpPerp.x * dist,
-        Math.max(4.4, midY + 1.6),
-        _tmpMid.z + _tmpPerp.z * dist
-      );
-      this.resolveCameraOcclusion(snapshot, _tmpCamGoal, _tmpMid);
+    } else if (this.cameraMode === 'dynamic_action' && snapshot.phase !== 'INTRO') {
+      this.frameActionShoulder(snapshot, frameList, hSep, maxAlt, hasBigPower, dt);
+    } else if (this.cameraMode === 'dynamic_aerial' && snapshot.phase !== 'INTRO') {
+      this.frameAerialOrbit(snapshot, hSep, maxAlt, hasBigPower, elapsed, dt);
     } else if (snapshot.phase === 'INTRO') {
       const orbitAngle = elapsed * 0.55;
       const introDist = Math.min(snapshot.arena.radius * 0.68, 17);
@@ -3513,8 +3532,10 @@ export class SceneManager {
       this.frameAction(snapshot, frameList, hSep, dt);
     }
 
-    this.camera.position.lerp(_tmpCamGoal, damp * 1.05);
-    this.controls.target.lerp(_tmpMid, damp * 1.15);
+    const posRate = this.cameraMode === 'dynamic_action' ? damp * 1.55 : this.cameraMode === 'dynamic_aerial' ? damp * 0.9 : damp * 1.05;
+    const tgtRate = this.cameraMode === 'dynamic_action' ? damp * 1.65 : this.cameraMode === 'dynamic_aerial' ? damp * 0.95 : damp * 1.15;
+    this.camera.position.lerp(_tmpCamGoal, Math.min(1, posRate));
+    this.controls.target.lerp(_tmpMid, Math.min(1, tgtRate));
 
     if (this.shakeIntensity > 0.004) {
       const sAmp = this.shakeIntensity;
@@ -3581,6 +3602,115 @@ export class SceneManager {
       this.camera.position.lerp(_tmpCamGoal, boost);
       this.controls.target.lerp(_tmpMid, boost);
     }
+  }
+
+  /** Dinámica Acción: cámara baja perseguidor/sobre el hombro centrada en el atacante más activo. */
+  private frameActionShoulder(
+    snapshot: BattleSnapshot,
+    fighters: BattleSnapshot['fighters'],
+    hSep: number,
+    maxAlt: number,
+    hasBigPower: boolean,
+    dt: number
+  ): void {
+    if (fighters.length === 0) return;
+    this.actionFocusTimer -= dt;
+    let bestIdx = this.actionFocusIdx;
+    let bestAlive = fighters.find((f) => f.index === bestIdx);
+    if (!bestAlive || this.actionFocusTimer <= 0) {
+      let bestScore = -1;
+      for (const f of fighters) {
+        const isAttacking =
+          f.animState.startsWith('attack_') ||
+          f.animState === 'cast' ||
+          f.animState === 'slam' ||
+          f.animState === 'shoot' ||
+          f.animState === 'charge' ||
+          f.animState === 'sprint' ||
+          f.animState === 'dive' ||
+          f.animState === 'energy_push' ||
+          f.animState === 'warp_strike' ||
+          f.animState === 'transform';
+        const score = (isAttacking ? 3 : 1) + (f.activeBeamId ? 4 : 0) + Math.max(0, 1 - f.hp / Math.max(1, f.maxHp)) * 0.5;
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = f.index;
+          bestAlive = f;
+        }
+      }
+      if (bestIdx !== this.actionFocusIdx) {
+        this.actionFocusIdx = bestIdx;
+        this.actionFocusTimer = 1.65;
+      } else {
+        this.actionFocusTimer = 0.55;
+      }
+    }
+    const actor = bestAlive ?? fighters[0];
+    // Rival más cercano al atacante enfocado
+    let enemy = fighters.find((f) => f.index !== actor.index && f.team !== actor.team);
+    if (!enemy) enemy = fighters.find((f) => f.index !== actor.index) ?? actor;
+
+    _tmpActionFocus.set(actor.x, actor.y + 1.45, actor.z);
+    _tmpActionTarget.set(enemy.x, enemy.y + 1.35, enemy.z);
+
+    // Vector unitario desde el rival hacia el atacante (detrás del hombro)
+    _tmpDir.copy(_tmpActionFocus).sub(_tmpActionTarget);
+    const flatDist = Math.hypot(_tmpDir.x, _tmpDir.z);
+    if (flatDist > 0.25) {
+      _tmpDir.x /= flatDist;
+      _tmpDir.z /= flatDist;
+      _tmpDir.y = 0;
+    } else {
+      _tmpDir.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    }
+    _tmpActionSide.set(-_tmpDir.z, 0, _tmpDir.x);
+
+    const shoulderSide = actor.index % 2 === 0 ? 1 : -1;
+    const baseDist = hasBigPower ? 12.2 : Math.max(5.8, Math.min(10.8, 5.2 + hSep * 0.34));
+    const shoulderOffset = hasBigPower ? 2.4 : 2.15;
+    const heightOffset = hasBigPower ? 4.4 : 2.25;
+
+    _tmpCamGoal
+      .copy(_tmpActionFocus)
+      .addScaledVector(_tmpDir, baseDist)
+      .addScaledVector(_tmpActionSide, shoulderOffset * shoulderSide);
+    _tmpCamGoal.y = Math.max(1.85, actor.y + heightOffset + Math.max(0, maxAlt - actor.y) * 0.22);
+
+    // El punto de mira apunta hacia el rival para dramatizar la perspectiva
+    _tmpMid.copy(_tmpActionFocus).lerp(_tmpActionTarget, hasBigPower ? 0.56 : 0.68);
+    _tmpMid.y = Math.max(1.1, _tmpMid.y);
+
+    this.resolveCameraOcclusion(snapshot, _tmpCamGoal, _tmpMid);
+  }
+
+  /** Dinámica Órbita: drone aéreo envolvente que recorre el escenario y muestra su arquitectura. */
+  private frameAerialOrbit(
+    snapshot: BattleSnapshot,
+    hSep: number,
+    maxAlt: number,
+    hasBigPower: boolean,
+    elapsed: number,
+    dt: number
+  ): void {
+    const orbitSpeed = snapshot.beamClash ? 0.42 : hasBigPower ? 0.32 : 0.2;
+    this.orbitalAngle += orbitSpeed * dt;
+    const minDist = Math.max(16, snapshot.arena.radius * 0.72);
+    const dynamicDist = minDist + hSep * 0.48 + (hasBigPower ? 6.5 : 0);
+    const dist = Math.min(snapshot.arena.radius * 1.48, dynamicDist);
+    const waveY = Math.sin(elapsed * 0.55) * 2.4;
+    const altitude = Math.max(
+      9.2,
+      (hasBigPower ? 15.5 : 12.2) + hSep * 0.25 + maxAlt * 0.65 + waveY
+    );
+
+    _tmpCamGoal.set(
+      _tmpMid.x * 0.65 + Math.cos(this.orbitalAngle) * dist,
+      altitude,
+      _tmpMid.z * 0.65 + Math.sin(this.orbitalAngle) * dist
+    );
+    _tmpMid.x *= 0.72;
+    _tmpMid.z *= 0.72;
+    _tmpMid.y = Math.max(1.2, _tmpMid.y * 0.85);
   }
 
   private distPointToSegXZ(

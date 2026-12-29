@@ -9,6 +9,9 @@ const BODY: Record<PropKind, string[]> = {
   rock: ['#78716c', '#6b7280', '#857a6b'],
   tree: ['#3f7d3a', '#2f6b4f', '#5b8c2a'],
   crate: ['#a16207', '#92580e', '#b7791f'],
+  barrel: ['#b91c1c', '#dc2626', '#9a3412'],
+  crystal: ['#0ea5e9', '#38bdf8', '#818cf8'],
+  statue: ['#d6d0c4', '#b8b2a6', '#cbd5e1'],
 };
 
 interface Visual { intact: THREE.Group; rubble: THREE.Group; mats: THREE.MeshStandardMaterial[] }
@@ -19,6 +22,7 @@ export class PropRenderer {
   private cone = new THREE.ConeGeometry(1, 1, 8);
   private ball = new THREE.DodecahedronGeometry(1, 0);
   private cyl = new THREE.CylinderGeometry(1, 1, 1, 10);
+  private oct = new THREE.OctahedronGeometry(1, 0);
 
   constructor(private scene: THREE.Scene) {}
 
@@ -26,8 +30,8 @@ export class PropRenderer {
     const intact = new THREE.Group();
     const rubble = new THREE.Group();
     const mats: THREE.MeshStandardMaterial[] = [];
-    const mat = (color: string, glow = 0) => {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, emissive: color, emissiveIntensity: glow, transparent: true });
+    const mat = (color: string, glow = 0, roughness = 0.85, metalness = 0.05) => {
+      const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive: color, emissiveIntensity: glow, transparent: true });
       mats.push(m);
       return m;
     };
@@ -72,6 +76,37 @@ export class PropRenderer {
       add(this.cyl, mat('#6b4423'), 0.28, 2, 0.28, 0, 1);
       add(this.cone, body, 1.35, 2.2, 1.35, 0, 2.6);
       add(this.cone, body, 1, 1.8, 1, 0, 3.7);
+    } else if (p.kind === 'barrel') {
+      const steel = mat('#27272a', 0, 0.35, 0.85);
+      const hazard = mat('#f59e0b', 0.9, 0.45, 0.15);
+      add(this.cyl, body, 0.56, 1.38, 0.56, 0, 0.69);
+      add(this.cyl, steel, 0.6, 0.1, 0.6, 0, 0.22);
+      add(this.cyl, steel, 0.6, 0.1, 0.6, 0, 1.16);
+      add(this.cyl, hazard, 0.59, 0.22, 0.59, 0, 0.69);
+      add(this.cyl, steel, 0.12, 0.16, 0.12, 0.22, 1.44, 0.12);
+    } else if (p.kind === 'crystal') {
+      const plinth = mat('#334155', 0, 0.82, 0.2);
+      const shard = mat(BODY.crystal[p.id % 3], 0.95, 0.12, 0.15);
+      const inner = mat('#e0f2fe', 1.2, 0.08, 0.05);
+      add(this.cyl, plinth, 0.78, 0.38, 0.78, 0, 0.19);
+      add(this.oct, inner, 0.36, 1.35, 0.36, 0, 1.3);
+      add(this.oct, shard, 0.28, 0.95, 0.28, 0.34, 0.85, 0.12, 0.3, -0.32);
+      add(this.oct, shard, 0.24, 0.8, 0.24, -0.3, 0.78, -0.18, -0.5, 0.36);
+      add(this.oct, shard, 0.19, 0.55, 0.19, -0.05, 0.64, 0.36, 0.9, 0.28);
+    } else if (p.kind === 'statue') {
+      const stone = mat(BODY.statue[p.id % 3], 0, 0.72, 0.08);
+      const bronze = mat('#b45309', 0.15, 0.35, 0.8);
+      const eyes = mat('#38bdf8', 1.1, 0.2, 0.1);
+      add(this.box, dark, 2.0, 0.45, 2.0, 0, 0.225);
+      add(this.box, stone, 1.55, 0.65, 1.55, 0, 0.775);
+      add(this.box, bronze, 1.62, 0.14, 1.62, 0, 1.1);
+      // Figura esculpida de guardián
+      add(this.cyl, stone, 0.46, 1.6, 0.56, 0, 1.95);
+      add(this.box, stone, 1.25, 0.82, 0.62, 0, 2.85);
+      add(this.box, bronze, 1.38, 0.22, 0.7, 0, 3.18);
+      add(this.ball, stone, 0.34, 0.4, 0.34, 0, 3.68);
+      add(this.cone, bronze, 0.44, 0.48, 0.44, 0, 4.16, 0, Math.PI / 4);
+      add(this.box, eyes, 0.34, 0.08, 0.12, 0, 3.72, 0.31);
     } else {
       add(this.box, body, 1.2, 1.2, 1.2, 0, 0.6);
       add(this.box, dark, 1.26, 0.14, 1.26, 0, 0.6);
@@ -125,5 +160,6 @@ export class PropRenderer {
     this.cone.dispose();
     this.ball.dispose();
     this.cyl.dispose();
+    this.oct.dispose();
   }
 }

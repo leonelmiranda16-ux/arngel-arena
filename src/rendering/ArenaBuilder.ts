@@ -45,7 +45,17 @@ export interface BuiltArena {
 export function buildArenaScene(arena: ArenaDefinition, maxAniso: number): BuiltArena {
   const group = new THREE.Group();
   const textures = createArenaTextures(
-    arena.theme === 'tournament' ? 'desert' : arena.theme === 'night_city' ? 'futuristic' : arena.theme === 'collapsing_planet' ? 'inferno' : arena.theme,
+    arena.theme === 'tournament'
+      ? 'desert'
+      : arena.theme === 'night_city' || arena.theme === 'frozen_abyss'
+        ? 'futuristic'
+        : arena.theme === 'collapsing_planet'
+          ? 'inferno'
+          : arena.theme === 'sky_citadel'
+            ? 'colosseum'
+            : arena.theme === 'dojo_temple'
+              ? 'forest'
+              : arena.theme,
     arena.groundColor,
     arena.accentColor,
     maxAniso
@@ -59,9 +69,17 @@ export function buildArenaScene(arena: ArenaDefinition, maxAniso: number): Built
   const outerGround = new THREE.Mesh(
     new THREE.CircleGeometry(140, 48),
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(arena.theme === 'inferno' ? '#3a0f08' : arena.groundColor).multiplyScalar(0.55),
-      roughness: 0.94,
-      metalness: arena.theme === 'futuristic' ? 0.45 : 0.05,
+      color: new THREE.Color(
+        arena.theme === 'inferno'
+          ? '#3a0f08'
+          : arena.theme === 'sky_citadel'
+            ? '#cbd5e1'
+            : arena.theme === 'frozen_abyss'
+              ? '#102a43'
+              : arena.groundColor
+      ).multiplyScalar(0.55),
+      roughness: arena.theme === 'frozen_abyss' ? 0.35 : 0.94,
+      metalness: arena.theme === 'futuristic' || arena.theme === 'frozen_abyss' ? 0.45 : 0.05,
     })
   );
   outerGround.rotation.x = -Math.PI / 2;
@@ -601,6 +619,118 @@ function addThemePerimeter(group: THREE.Group, arena: ArenaDefinition): void {
     }
     chunks.computeBoundingSphere();
     group.add(chunks);
+  } else if (arena.theme === 'sky_citadel') {
+    // Ciudadela Celeste: aro de mármol y bronce, obeliscos dorados y nubes flotantes
+    const marbleMat = new THREE.MeshStandardMaterial({ color: '#f1ece1', roughness: 0.55, metalness: 0.12 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.28, metalness: 0.85, emissive: '#ca8a04', emissiveIntensity: 0.22 });
+    const cloudMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.96, transparent: true, opacity: 0.72 });
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(arena.radius + 0.7, 0.5, 10, 64), goldMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.08;
+    group.add(rim);
+
+    const colCount = 12;
+    const cols = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.65, 0.85, 11.5, 10), marbleMat, colCount);
+    const caps = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.95, 0), goldMat, colCount);
+    for (let i = 0; i < colCount; i++) {
+      const a = (i / colCount) * Math.PI * 2;
+      const r = arena.radius + 5.2;
+      dummy.position.set(Math.cos(a) * r, 5.2, Math.sin(a) * r);
+      dummy.rotation.set(0, -a, 0);
+      dummy.scale.set(1, 0.9 + (i % 2) * 0.25, 1);
+      dummy.updateMatrix();
+      cols.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(Math.cos(a) * r, 11.9 + (i % 2) * 1.4, Math.sin(a) * r);
+      dummy.scale.set(0.85, 1.4, 0.85);
+      dummy.updateMatrix();
+      caps.setMatrixAt(i, dummy.matrix);
+    }
+    cols.computeBoundingSphere();
+    caps.computeBoundingSphere();
+    group.add(cols, caps);
+
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(arena.radius + 5.2, 0.22, 8, 64), goldMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 14.2;
+    group.add(halo);
+
+    const clouds = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.8, 1), cloudMat, 22);
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      const r = arena.radius + 14 + (i % 4) * 7;
+      dummy.position.set(Math.cos(a) * r, -3.6 - (i % 3) * 1.8, Math.sin(a) * r);
+      dummy.rotation.set(0, i * 0.6, 0);
+      dummy.scale.set(2.4 + (i % 3) * 0.8, 0.45, 1.8 + (i % 2) * 0.6);
+      dummy.updateMatrix();
+      clouds.setMatrixAt(i, dummy.matrix);
+    }
+    clouds.computeBoundingSphere();
+    group.add(clouds);
+  } else if (arena.theme === 'frozen_abyss') {
+    // Abismo Glacial: lago helado exterior, agujas de hielo translúcido y banda aurora
+    const iceSea = new THREE.Mesh(
+      new THREE.RingGeometry(arena.radius + 0.8, 130, 48),
+      new THREE.MeshStandardMaterial({ color: '#0c2d48', roughness: 0.14, metalness: 0.55 })
+    );
+    iceSea.rotation.x = -Math.PI / 2;
+    iceSea.position.y = -0.35;
+    group.add(iceSea);
+
+    const spireMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.16, metalness: 0.25, emissive: '#0284c7', emissiveIntensity: 0.28 });
+    const count = 26;
+    const spires = new THREE.InstancedMesh(new THREE.ConeGeometry(2.2, 1, 6), spireMat, count);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const r = arena.radius + 6.5 + (i % 4) * 5.2;
+      const h = 9 + ((i * 7) % 16);
+      dummy.position.set(Math.cos(a) * r, h * 0.5 - 0.8, Math.sin(a) * r);
+      dummy.rotation.set(Math.sin(i) * 0.18, i * 0.8, Math.cos(i) * 0.18);
+      dummy.scale.set(0.9 + (i % 3) * 0.35, h, 0.9 + (i % 2) * 0.3);
+      dummy.updateMatrix();
+      spires.setMatrixAt(i, dummy.matrix);
+    }
+    spires.computeBoundingSphere();
+    group.add(spires);
+
+    const auroraA = new THREE.Mesh(
+      new THREE.TorusGeometry(arena.radius + 20, 0.9, 6, 64),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.28 })
+    );
+    auroraA.rotation.set(Math.PI / 2.25, 0.2, 0.1);
+    auroraA.position.y = 22;
+    group.add(auroraA);
+  } else if (arena.theme === 'dojo_temple') {
+    // Templo del Vacío: bordillo de piedra, cuatro arcos torii carmesí y muralla baja
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.86, metalness: 0.08 });
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.55, metalness: 0.12 });
+    const darkRoofMat = new THREE.MeshStandardMaterial({ color: '#1c1917', roughness: 0.72, metalness: 0.2 });
+
+    const border = new THREE.Mesh(new THREE.TorusGeometry(arena.radius + 0.55, 0.38, 8, 48), stoneMat);
+    border.rotation.x = Math.PI / 2;
+    border.position.y = 0.08;
+    group.add(border);
+
+    // 4 puertas torii orientadas hacia el centro
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const gate = new THREE.Group();
+      const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 8.2, 8), crimsonMat);
+      postL.position.set(-2.6, 4.1, 0);
+      const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 8.2, 8), crimsonMat);
+      postR.position.set(2.6, 4.1, 0);
+      const beamTop = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.65, 0.7), crimsonMat);
+      beamTop.position.set(0, 8.1, 0);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.32, 1.05), darkRoofMat);
+      cap.position.set(0, 8.55, 0);
+      const beamMid = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.42, 0.42), crimsonMat);
+      beamMid.position.set(0, 6.4, 0);
+      gate.add(postL, postR, beamTop, cap, beamMid);
+      const r = arena.radius + 4.8;
+      gate.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      gate.rotation.y = -a + Math.PI / 2;
+      group.add(gate);
+    }
   } else {
     // Escenario futurista: torres de energía y anillos orbitales flotantes
     const pylonMat = new THREE.MeshStandardMaterial({ color: '#273449', metalness: 0.82, roughness: 0.25 });

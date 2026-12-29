@@ -1,8 +1,13 @@
 import { abilityUnlocked } from '../types/schema';
 import { PROP_STATS, PROP_TUNING, createProps, type PropRuntime } from './Props';
 import { resolveAbilityFx } from '../rendering/AbilityFx';
-import { TACTICS, fleeDirection } from '../ai/Tactics';
-import { evaluateCombatAI } from '../ai/CombatAI';
+import { BATTLE_STAGES, TACTICS, fleeDirection } from '../ai/Tactics';
+import {
+  evaluateCombatAI,
+  getFighterTemperament,
+  getMemoryAdaptThreshold,
+  type BattleStage,
+} from '../ai/CombatAI';
 import {
   computeDamage,
   getEffectiveSpeedMultiplier,
@@ -127,7 +132,8 @@ export class BattleEngine {
   } | null = null;
   private transformCinematic: ActiveTransformCinematic | null = null;
   private transformBurstPending: { fighterIndex: number; stageNumber: number; stage: TransformationStage } | null = null;
-  private intensityPhase: 'warmup' | 'escalation' | 'climax' = 'warmup';
+  private pendingImprovise: { timer: number; transformerName: string; rivalIndex: number } | null = null;
+  private intensityPhase: BattleStage = 'tanteo';
   private domainExpansion: DomainExpansionRuntime | null = null;
   private domainCooldown = 0;
   private finisherCinematic: FinisherCinematicRuntime | null = null;
@@ -266,7 +272,7 @@ export class BattleEngine {
 
     this.phase = 'INTRO';
     this.introTimer = INTRO_DURATION;
-    this.intensityPhase = this.rules.warmupEnabled === false ? 'climax' : 'warmup';
+    this.intensityPhase = this.rules.warmupEnabled === false ? 'climax' : 'tanteo';
     this.emitEvent('phase', undefined, `Arena preparada: ${arena.name}`);
     const matchLabel =
       this.teamMode === 'ffa'
@@ -435,7 +441,8 @@ export class BattleEngine {
     zPos = 0
   ): FighterRuntime {
     const stats = resolveBattleStats(def.stats, this.rules.mode === 'balanced');
-    const initialHover = def.flight?.enabled ? (def.flight.hoverAltitude ?? 0) : 0;
+    // Todos arrancan en el suelo: los que vuelan despegan solo cuando lo necesitan
+    const initialHover = 0;
     return {
       index,
       team,
@@ -448,9 +455,9 @@ export class BattleEngine {
       vz: 0,
       moveDirX: 0,
       moveDirZ: 0,
-      grounded: initialHover <= 0.05,
-      isFlying: initialHover > 0.05,
-      targetAltitude: initialHover,
+      grounded: true,
+      isFlying: false,
+      targetAltitude: 0,
       launched: false,
       facing: Math.atan2(-xPos, -zPos),
       hp: stats.health,
@@ -485,15 +492,25 @@ export class BattleEngine {
       animDuration: 0.35,
       attackLockRemaining: 0,
       activeBeamId: null,
-      aiState: 'APPROACH',
+      aiState: this.rules.warmupEnabled === false ? 'APPROACH' : 'PROBE',
       aiDecisionTimer: index * 0.08,
       aiStrafeDir: index % 2 === 0 ? 1 : -1,
       aiThreatMemory: {},
+      aiReadiness: this.rules.warmupEnabled === false ? 1 : 0,
+      aiReadinessAnnounced: this.rules.warmupEnabled === false,
+      aiExchanges: 0,
+      aiMoveMemory: {},
+      aiMoveMemoryAnnounced: [],
+      aiPlan: null,
+      aiPlanCooldown: 0,
+      aiCounterReady: null,
+      aiFlightUntil: 0,
+      aiFlightCooldown: 0,
       comboCount: 0,
       comboTimer: 0,
       lastMeleeSwingTime: -10,
       lastAbilityUsed: null,
-      lastActionLabel: 'En guardia',
+      lastActionLabel: 'Midiendo al rival',
       metrics: createEmptyMetrics(),
     };
   }
@@ -585,13 +602,56 @@ export class BattleEngine {
     return this.buildRecord();
   }
 
+  private bumpReadiness(f: FighterRuntime, amount: number): void {
+    if (this.rules.warmupEnabled === false) {
+      f.aiReadiness = 1;
+      return;
+    }
+    const next = Math.min(1, (f.aiReadiness ?? 0) + amount);
+    f.aiReadiness = next;
+    if (!f.aiReadinessAnnounced && next >= 0.56 && f.hp > 0) {
+      f.aiReadinessAnnounced = true;
+      this.emitEvent('status', f.index, `¡${f.definition.name} deja de contenerse y empieza a pelear en serio!`);
+    }
+  }
+
+  private findNearbyUsableProp(f: FighterRuntime): { x: number; z: number } | null {
+    if ((f.throwCooldown ?? 0) > 0.6 || f.grab) return null;
+    let best: { x: number; z: number } | null = null;
+    let bestDist = PROP_TUNING.reach + 3;
+    for (const o of this.props) {
+      if (o.state !== 'idle') continue;
+      const s = PROP_STATS[o.kind];
+      if (f.stats.strength < s.minStrength) continue;
+      const d = Math.hypot(o.x - f.x, o.z - f.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: o.x, z: o.z };
+      }
+    }
+    return best;
+  }
+
   private getPowerUnlockPct(): number {
     if (this.intensityPhase === 'climax') return 100;
-    if (this.intensityPhase === 'escalation') {
-      const t = Math.min(1, Math.max(0, (this.time - 14) / 16));
-      return Math.round(45 + t * 40);
+    const living = this.fighters.filter((f) => f.hp > 0);
+    const minHpPct =
+      living.length > 0 ? Math.min(...living.map((f) => f.hp / Math.max(1, f.maxHp))) : 1;
+
+    if (this.intensityPhase === 'tanteo') {
+      const byTime = this.time / BATTLE_STAGES.warmup.time;
+      const byHp = (1 - minHpPct) / (1 - BATTLE_STAGES.warmup.hpRatio);
+      return Math.round(Math.max(0, Math.min(24, Math.max(byTime, byHp) * 24)));
     }
-    return Math.round(Math.min(45, (this.time / 14) * 45));
+    if (this.intensityPhase === 'warmup') {
+      const byTime = (this.time - BATTLE_STAGES.warmup.time) / (BATTLE_STAGES.escalation.time - BATTLE_STAGES.warmup.time);
+      const byHp = (BATTLE_STAGES.warmup.hpRatio - minHpPct) / (BATTLE_STAGES.warmup.hpRatio - BATTLE_STAGES.escalation.hpRatio);
+      return Math.round(25 + Math.max(0, Math.min(1, Math.max(byTime, byHp))) * 29);
+    }
+    // escalation ("En serio")
+    const byTime = (this.time - BATTLE_STAGES.escalation.time) / (BATTLE_STAGES.climax.time - BATTLE_STAGES.escalation.time);
+    const byHp = (BATTLE_STAGES.escalation.hpRatio - minHpPct) / (BATTLE_STAGES.escalation.hpRatio - BATTLE_STAGES.climax.hpRatio);
+    return Math.round(55 + Math.max(0, Math.min(1, Math.max(byTime, byHp))) * 39);
   }
 
   public updateLiveRules(patch: { dismemberChance?: number; warmupEnabled?: boolean }): void {
@@ -602,6 +662,10 @@ export class BattleEngine {
       this.rules.warmupEnabled = patch.warmupEnabled;
       if (!patch.warmupEnabled) {
         this.intensityPhase = 'climax';
+        for (const f of this.fighters) {
+          f.aiReadiness = 1;
+          f.aiReadinessAnnounced = true;
+        }
       }
     }
   }
@@ -609,26 +673,55 @@ export class BattleEngine {
   private updateCombatPacing(): void {
     if (this.rules.warmupEnabled === false) {
       this.intensityPhase = 'climax';
+      for (const f of this.fighters) f.aiReadiness = 1;
       return;
     }
     const living = this.fighters.filter((f) => f.hp > 0);
+    const anyTransformed = living.some((f) => f.transformed);
+
+    // Cada luchador se va soltando de a poco según su personalidad y lo que pasa en la pelea
+    for (const f of living) {
+      const profile = f.definition.ai_profile;
+      const baseRate =
+        profile === 'berserker'
+          ? 0.022
+          : profile === 'aggressive'
+          ? 0.018
+          : profile === 'tactical' || profile === 'defensive'
+          ? 0.012
+          : 0.015;
+      const hpLoss = 1 - f.hp / Math.max(1, f.maxHp);
+      const situationBoost =
+        hpLoss * 0.022 +
+        (anyTransformed && !f.transformed ? 0.018 : 0) +
+        (f.transformed ? 0.022 : 0);
+      this.bumpReadiness(f, (baseRate + situationBoost) * FIXED_DT);
+    }
+
     const minHpPct =
       living.length > 0
         ? Math.min(...living.map((f) => f.hp / Math.max(1, f.maxHp)))
         : 1;
-    const anyTransformed = living.some((f) => f.transformed);
 
-    const prev = this.intensityPhase;
-    if (prev === 'warmup') {
-      if (this.time >= 14 || minHpPct <= 0.78 || anyTransformed) {
+    if (this.intensityPhase === 'tanteo') {
+      if (this.time >= BATTLE_STAGES.warmup.time || minHpPct <= BATTLE_STAGES.warmup.hpRatio) {
+        this.intensityPhase = 'warmup';
+        for (const f of living) f.aiReadiness = Math.max(f.aiReadiness ?? 0, 0.36);
+        this.emitEvent('phase', undefined, '¡Se calientan! Poderes normales y primeras transformaciones.');
+      }
+    }
+    if (this.intensityPhase === 'warmup') {
+      if (this.time >= BATTLE_STAGES.escalation.time || minHpPct <= BATTLE_STAGES.escalation.hpRatio) {
         this.intensityPhase = 'escalation';
-        this.emitEvent('phase', undefined, '¡Termina el calentamiento! Desatan técnicas avanzadas.');
+        for (const f of living) f.aiReadiness = Math.max(f.aiReadiness ?? 0, 0.65);
+        this.emitEvent('phase', undefined, '¡En serio! Ataques fuertes y uso del entorno.');
       }
     }
     if (this.intensityPhase === 'escalation') {
-      if (this.time >= 30 || minHpPct <= 0.5 || living.some((f) => f.transformStage >= 2)) {
+      if (this.time >= BATTLE_STAGES.climax.time || minHpPct <= BATTLE_STAGES.climax.hpRatio) {
         this.intensityPhase = 'climax';
-        this.emitEvent('phase', undefined, '¡PODER TOTAL DESBLOQUEADO! Sin límites.');
+        for (const f of living) f.aiReadiness = 1;
+        this.emitEvent('phase', undefined, '¡Sin límites! Definitivas desbloqueadas.');
       }
     }
   }
@@ -1114,12 +1207,13 @@ export class BattleEngine {
     f.stamina = Math.min(f.maxStamina, f.stamina + f.maxStamina * 0.45);
     f.rage = Math.min(100, f.rage + 30);
 
-    // Despegar del suelo dramáticamente si puede volar o lleva alas
+    // Impulso breve hacia arriba durante la cinemática de transformación (luego aterriza si no necesita seguir volando)
     if (f.definition.flight?.enabled || stage.addWings) {
-      f.vy = Math.max(f.vy, 9.5);
+      f.vy = Math.max(f.vy, 7.5);
       f.grounded = false;
       f.isFlying = true;
-      f.targetAltitude = Math.max(f.targetAltitude, 2.8);
+      f.aiFlightUntil = this.time + 3.2;
+      f.targetAltitude = Math.min(f.definition.flight?.maxAltitude ?? 5, 2.6);
     }
 
     // Acto 1 (carga): acumulación de energía y onda contenida antes de la explosión del Acto 2
@@ -1160,6 +1254,7 @@ export class BattleEngine {
     if (!f) return;
     const { stage, stageNumber } = pending;
 
+    let scheduledImprovise = false;
     for (const enemy of this.getEnemies(f)) {
       const dx = enemy.x - f.x;
       const dz = enemy.z - f.z;
@@ -1170,6 +1265,27 @@ export class BattleEngine {
         enemy.vy = Math.max(enemy.vy, 9.2);
         enemy.grounded = false;
         enemy.launched = true;
+      }
+      // La transformación rompe las reglas previas: lo aprendido y el plan actual ya no sirven
+      const hadReadOrPlan =
+        Boolean(enemy.aiPlan) ||
+        Object.keys(enemy.aiMoveMemory ?? {}).length > 0 ||
+        (enemy.aiCoverSeekingUntil ?? 0) > this.time;
+      enemy.aiMoveMemory = {};
+      enemy.aiMoveMemoryAnnounced = [];
+      enemy.aiPlan = null;
+      enemy.aiPlanCooldown = this.time + 2.5;
+      enemy.aiCoverSeekingUntil = 0;
+      enemy.aiCloseLossScore = 0;
+      enemy.metrics.strategySwitches += 1;
+      enemy.lastActionLabel = 'Improvisando...';
+      if (!scheduledImprovise && enemy.hp > 0 && (hadReadOrPlan || stageNumber === 1)) {
+        scheduledImprovise = true;
+        this.pendingImprovise = {
+          timer: 1.9,
+          transformerName: f.definition.name,
+          rivalIndex: enemy.index,
+        };
       }
     }
 
@@ -1194,7 +1310,17 @@ export class BattleEngine {
     const stages = f.definition.transformations;
     if (!stages || stages.length === 0) return;
     const hpPct = f.hp / Math.max(1, f.maxHp);
-    if (stages.length <= 3 && this.intensityPhase === 'warmup' && hpPct > 0.52) return;
+    // Tanteo: sin transformaciones
+    if (this.intensityPhase === 'tanteo') return;
+    // Se calientan: solo la primera transformación
+    if (this.intensityPhase === 'warmup' && f.transformStage >= 1) return;
+    // Orgulloso: se guarda la transformación hasta que lo humillan
+    if (getFighterTemperament(f) === 'orgulloso') {
+      const enemyTransformed = this.fighters.some((o) => o.team !== f.team && o.hp > 0 && o.transformed);
+      const comboHumiliated = f.aiLastComboHitAt !== undefined && this.time - f.aiLastComboHitAt < 6;
+      const humiliated = hpPct < 0.48 || enemyTransformed || comboHumiliated || f.rage >= 72;
+      if (!humiliated) return;
+    }
     const ordered = stages
       .map((stage, idx) => ({ stage, num: idx + 1 }))
       .sort((a, b) => b.stage.hpThreshold - a.stage.hpThreshold);
@@ -1243,10 +1369,14 @@ export class BattleEngine {
     const dist = this.dist3D(f, enemy);
 
     if (!f.flee) {
-      const hurt = f.hp / Math.max(1, f.maxHp) < TACTICS.healHpRatio;
+      const temp = getFighterTemperament(f);
+      const hpRatio = f.hp / Math.max(1, f.maxHp);
+      // El salvaje nunca huye; el orgulloso solo cede al borde de caer
+      if (temp === 'salvaje') return false;
+      const healThreshold = temp === 'orgulloso' ? 0.22 : TACTICS.healHpRatio;
+      const hurt = hpRatio < healThreshold;
       const canRecover = !f.breathUsed || !!this.readyHealAbility(f);
-      // El perfil berserker nunca huye
-      if (!hurt || !canRecover || f.healFleeCooldown > 0 || f.definition.ai_profile === 'berserker') return false;
+      if (!hurt || !canRecover || f.healFleeCooldown > 0) return false;
       f.healFleeCooldown = TACTICS.healCooldown;
       this.startFlee(f, 'heal', TACTICS.healMaxTime, 'se retira para curarse');
       this.pushCommentary('status', { actorName: f.definition.name, tactic: 'heal' });
@@ -1386,10 +1516,38 @@ export class BattleEngine {
         this.commentary = null;
       }
     }
+    if (this.pendingImprovise) {
+      this.pendingImprovise.timer -= dt;
+      if (this.pendingImprovise.timer <= 0) {
+        const info = this.pendingImprovise;
+        this.pendingImprovise = null;
+        const rival = this.fighters[info.rivalIndex];
+        if (rival && rival.hp > 0) {
+          rival.lastActionLabel = '¡Improvisando!';
+          this.emitEvent(
+            'ai_shift',
+            rival.index,
+            `¡Todo cambió! Lo que le servía a ${rival.definition.name} contra ${info.transformerName} ya no funciona: ¡tiene que improvisar!`,
+            {
+              worldX: rival.x,
+              worldY: rival.y + 2.6,
+              worldZ: rival.z,
+              badge: '¡IMPROVISAR!',
+            }
+          );
+          this.pushCommentary('status', {
+            actorName: info.transformerName,
+            targetName: rival.definition.name,
+            tactic: 'improvise',
+          });
+        }
+      }
+    }
 
     // 1. Temporizadores, regeneración, daño visual y estados
     for (const f of this.fighters) {
       this.updateFighterTimersAndStatuses(f, dt);
+      f.aiCloseLossScore = (f.aiCloseLossScore ?? 0) * Math.exp(-0.08 * dt);
       f.battleDamageLevel = Math.max(0, Math.min(1, 1 - f.hp / Math.max(1, f.maxHp)));
       this.checkAutoTransformations(f);
       this.checkBossPhase(f);
@@ -1427,25 +1585,53 @@ export class BattleEngine {
       f.aiDecisionTimer -= dt;
       if (!fleeing && !grabbing && f.aiDecisionTimer <= 0 && f.attackLockRemaining <= 0) {
         const dist = this.dist3D(f, enemy);
+        const coverProps = this.props
+          .filter(
+            (o) =>
+              o.state === 'idle' &&
+              (o.kind === 'building' || o.kind === 'house' || o.kind === 'statue' || o.kind === 'rock')
+          )
+          .map((o) => ({ x: o.x, z: o.z, radius: o.radius }));
         const action = evaluateCombatAI({
           self: f,
           enemy,
           distance: dist,
           arenaRadius: this.arena.radius,
           projectiles: this.projectiles,
+          pillars: this.pillars,
+          coverProps,
+          nearbyProp: this.findNearbyUsableProp(f),
           rng: this.rng,
           intensityPhase: this.intensityPhase,
+          readiness: f.aiReadiness ?? 0,
+          battleTime: this.time,
         });
         this.executeAIAction(f, enemy, action);
-        const decisionRate = 0.22 - (f.definition.combat.combat_intelligence / 100) * 0.08;
-        f.aiDecisionTimer = Math.max(0.1, decisionRate);
+        const baseDecisionRate = 0.22 - (f.definition.combat.combat_intelligence / 100) * 0.08;
+        const rateScale =
+          this.intensityPhase === 'tanteo'
+            ? 1.25
+            : this.intensityPhase === 'warmup'
+            ? 1.08
+            : this.intensityPhase === 'escalation'
+            ? 0.96
+            : 0.90;
+        f.aiDecisionTimer = Math.max(0.1, baseDecisionRate * rateScale);
       }
 
       // Aceleración continua suave hacia la dirección decidida por la IA
       if (f.attackLockRemaining <= 0 && !f.guarding && f.dodgeRemaining <= 0 && !f.launched) {
         const mag = Math.hypot(f.moveDirX, f.moveDirZ);
         if (mag > 0.05) {
-          const pace = f.flee ? TACTICS.fleeSpeed : enemy.flee ? TACTICS.chaseSpeed : 1;
+          const rhythmPace =
+            this.intensityPhase === 'tanteo'
+              ? TACTICS.probePace
+              : this.intensityPhase === 'warmup'
+              ? TACTICS.warmupPace
+              : this.intensityPhase === 'escalation'
+              ? TACTICS.escalationPace
+              : TACTICS.climaxPace;
+          const pace = f.flee ? TACTICS.fleeSpeed : enemy.flee ? TACTICS.chaseSpeed : rhythmPace;
           const speed = this.getMoveSpeed(f) * pace;
           const targetVx = (f.moveDirX / Math.max(1, mag)) * speed;
           const targetVz = (f.moveDirZ / Math.max(1, mag)) * speed;
@@ -1602,34 +1788,86 @@ export class BattleEngine {
     action: ReturnType<typeof evaluateCombatAI>
   ): void {
     switch (action.type) {
-      case 'use_ability':
+      case 'use_ability': {
+        const wasTrap = self.lastActionLabel === '¡Trampa perfecta!';
+        if (wasTrap) {
+          this.emitEvent('ai_shift', self.index, `¡${enemy.definition.name} cayó en la trampa de ${self.definition.name}!`, {
+            worldX: enemy.x,
+            worldY: enemy.y + 2.5,
+            worldZ: enemy.z,
+            badge: '¡TRAMPA!',
+          });
+          this.pushCommentary('status', {
+            actorName: self.definition.name,
+            targetName: enemy.definition.name,
+            tactic: 'bait_trap',
+          });
+        }
+        // Si el rival está escondido tras cobertura, el ataque intenta demoler su refugio
+        if ((enemy.aiCoverSeekingUntil ?? 0) > this.time && this.intensityPhase !== 'tanteo') {
+          this.damagePillarsInRadius(enemy.x, enemy.z, 9.5, Math.max(950, (action.ability.damage ?? 900) * 1.15), self.index);
+        }
         this.castAbility(self, enemy, action.ability);
         break;
-      case 'basic_attack':
+      }
+      case 'basic_attack': {
+        const wasTrap = self.lastActionLabel === '¡Trampa perfecta!';
+        if (wasTrap) {
+          this.emitEvent('ai_shift', self.index, `¡${enemy.definition.name} cayó en la trampa de ${self.definition.name}!`, {
+            worldX: enemy.x,
+            worldY: enemy.y + 2.5,
+            worldZ: enemy.z,
+            badge: '¡TRAMPA!',
+          });
+          this.pushCommentary('status', {
+            actorName: self.definition.name,
+            targetName: enemy.definition.name,
+            tactic: 'bait_trap',
+          });
+        }
         this.performBasicAttack(self, enemy);
         break;
+      }
       case 'dodge': {
+        const wasRead = self.lastActionLabel === 'Lectura de ataque';
         self.stamina = Math.max(0, self.stamina - 250);
         self.dodgeRemaining = 0.42;
         self.vx = action.dirX * 16.5;
         self.vz = action.dirZ * 16.5;
-        if (self.definition.flight?.enabled && self.y < 1.5 && this.rng.chance(0.45)) {
-          self.vy = 9;
+        if (self.definition.flight?.enabled && self.y < 1.5 && self.hp / Math.max(1, self.maxHp) < 0.55 && (self.aiFlightCooldown ?? 0) <= this.time && this.rng.chance(0.28)) {
+          self.vy = 7.5;
           self.grounded = false;
           self.isFlying = true;
+          self.aiFlightUntil = this.time + 2.6;
+          self.aiFlightCooldown = this.time + 8.0;
         }
         self.animState = 'dodge';
         self.animTimer = 0.42;
         self.animDuration = 0.42;
         self.moveDirX = action.dirX;
         self.moveDirZ = action.dirZ;
-        self.lastActionLabel = 'Esquiva';
+        self.lastActionLabel = wasRead ? '¡Ya lo leyó!' : 'Esquiva';
         self.metrics.dodges += 1;
         this.emitVfx({ kind: 'afterimage', x: self.x, y: self.y, z: self.z, color: self.activeForm?.auraColor ?? self.definition.visual?.auraColor ?? '#38bdf8' });
         this.emitVfx({ kind: 'teleport', x: self.x, y: self.y + 1.0, z: self.z, color: self.definition.visual?.auraColor ?? '#38bdf8' });
-        this.emitEvent('dodge', self.index, `${self.definition.name} esquiva lateralmente.`, {
-          worldX: self.x, worldY: self.y + 2.2, worldZ: self.z,
-        });
+        if (wasRead) {
+          this.emitEvent('ai_shift', self.index, `¡${self.definition.name} ya le leyó el truco a ${enemy.definition.name}!`, {
+            worldX: self.x, worldY: self.y + 2.4, worldZ: self.z, badge: '¡LO LEYÓ!',
+          });
+          if (this.time - (self.aiLastShiftAt ?? -20) > 2.8) {
+            self.aiLastShiftAt = this.time;
+            this.pushCommentary('status', {
+              actorName: self.definition.name,
+              targetName: enemy.definition.name,
+              abilityName: enemy.lastAbilityUsed ?? undefined,
+              tactic: 'read_move',
+            });
+          }
+        } else {
+          this.emitEvent('dodge', self.index, `${self.definition.name} esquiva lateralmente.`, {
+            worldX: self.x, worldY: self.y + 2.2, worldZ: self.z,
+          });
+        }
         break;
       }
       case 'guard': {
@@ -1657,34 +1895,109 @@ export class BattleEngine {
   }
 
   private performBasicAttack(self: FighterRuntime, enemy: FighterRuntime): void {
-    self.attackLockRemaining = 0.42;
-    self.moveDirX *= 0.2;
-    self.moveDirZ *= 0.2;
-    self.stamina = Math.max(0, self.stamina - 140);
-    // Los luchadores muy rápidos encadenan ráfagas y patadas en el golpe básico
-    const isSpeedster = self.stats.speed > 930 || (self.activeForm?.weapon ?? self.definition.visual?.weapon) === 'none';
-    self.animState =
-      isSpeedster && this.rng.chance(0.6)
-        ? this.rng.chance(0.34)
-          ? 'attack_flurry'
-          : this.rng.chance(0.5)
-          ? 'attack_kick'
-          : 'attack_uppercut'
-        : this.rng.chance(0.5)
-        ? 'attack_slash'
-        : 'attack_thrust';
-    self.animTimer = 0.36;
-    self.animDuration = 0.36;
-    self.lastActionLabel = 'Ataque rápido';
-    self.lastMeleeSwingTime = this.time;
+    const weapon = self.activeForm?.weapon ?? self.definition.visual?.weapon ?? 'none';
+    const dx = enemy.x - self.x;
+    const dz = enemy.z - self.z;
     const dist = this.dist3D(self, enemy);
-    if (dist > 4.6) return;
+    const hLen = Math.max(0.01, Math.hypot(dx, dz));
+    const nx = dx / hLen;
+    const nz = dz / hLen;
+
+    const isHeavy = weapon === 'greatsword' || weapon === 'hammer' || weapon === 'axe' || weapon === 'club' || weapon === 'scythe';
+    const isLightBlade = weapon === 'daggers' || weapon === 'dual_blades' || weapon === 'claws' || weapon === 'sickles';
+    const isKatana = weapon === 'katana';
+    const isPolearm = weapon === 'spear' || weapon === 'trident' || weapon === 'rapier';
+    const isFlowWeapon = weapon === 'staff' || weapon === 'whip' || weapon === 'fan';
+    const isUnarmed = weapon === 'none' || weapon === 'gauntlets';
+
+    // Ritmo, alcance, daño y empuje según el peso del arma
+    const lockTime = isLightBlade ? 0.30 : isKatana ? 0.34 : isHeavy ? 0.50 : isPolearm ? 0.38 : 0.40;
+    const reach = isHeavy ? 5.3 : isPolearm ? 5.5 : isKatana ? 4.9 : isFlowWeapon ? 5.0 : 4.6;
+    const lunge = isLightBlade ? 9.5 : isKatana ? 10.5 : isPolearm ? 9.2 : isHeavy ? 6.8 : 7.8;
+    const dmg = isHeavy ? 540 : isLightBlade ? 360 : isKatana ? 460 : 420;
+    const knock = isHeavy ? 7.8 : isLightBlade ? 3.2 : 4.8;
+
+    self.attackLockRemaining = lockTime;
+    self.moveDirX *= 0.25;
+    self.moveDirZ *= 0.25;
+    self.stamina = Math.max(0, self.stamina - (isHeavy ? 170 : isLightBlade ? 105 : 135));
+
+    // Paso hacia delante natural al lanzar el golpe para cerrar distancia
+    if (dist > 1.8 && dist < reach + 2.5) {
+      self.vx += nx * lunge * 0.55;
+      self.vz += nz * lunge * 0.55;
+    }
+
+    const r = this.rng.next();
+    let label = 'Ataque rápido';
+    if (isLightBlade) {
+      self.animState =
+        r < 0.34 ? 'attack_flurry' : r < 0.64 ? 'attack_slash' : r < 0.84 ? 'attack_thrust' : 'attack_cross';
+      label = self.animState === 'attack_flurry' ? 'Ráfaga de filo' : 'Corte veloz';
+    } else if (isKatana) {
+      self.animState =
+        r < 0.38 ? 'attack_slash' : r < 0.66 ? 'attack_thrust' : r < 0.84 ? 'spin' : 'warp_strike';
+      label = self.animState === 'spin' ? 'Tajo giratorio' : self.animState === 'warp_strike' ? 'Desenvaine fugaz' : 'Corte de katana';
+    } else if (isHeavy) {
+      self.animState =
+        r < 0.42 ? 'attack_slash' : r < 0.72 ? 'attack_hammer' : r < 0.88 ? 'spin' : 'attack_thrust';
+      label = self.animState === 'attack_hammer' ? 'Impacto pesado' : self.animState === 'spin' ? 'Barrido brutal' : 'Tajo pesado';
+    } else if (isPolearm) {
+      self.animState =
+        r < 0.48 ? 'attack_thrust' : r < 0.74 ? 'attack_slash' : r < 0.9 ? 'attack_flurry' : 'attack_knee';
+      label = self.animState === 'attack_thrust' ? 'Estocada precisa' : 'Barrido de asta';
+    } else if (isFlowWeapon) {
+      self.animState =
+        r < 0.38 ? 'attack_slash' : r < 0.68 ? 'spin' : r < 0.85 ? 'attack_thrust' : 'attack_kick';
+      label = self.animState === 'spin' ? 'Giro marcial' : 'Golpe fluido';
+    } else if (isUnarmed) {
+      self.animState =
+        r < 0.22
+          ? 'attack_cross'
+          : r < 0.40
+          ? 'attack_uppercut'
+          : r < 0.56
+          ? 'attack_kick'
+          : r < 0.70
+          ? 'attack_flurry'
+          : r < 0.82
+          ? 'attack_knee'
+          : r < 0.92
+          ? 'attack_rapidkick'
+          : 'attack_axekick';
+      label =
+        self.animState === 'attack_uppercut'
+          ? 'Gancho ascendente'
+          : self.animState === 'attack_kick' || self.animState === 'attack_axekick'
+          ? 'Patada brutal'
+          : self.animState === 'attack_flurry' || self.animState === 'attack_rapidkick'
+          ? 'Combo veloz'
+          : 'Golpe marcial';
+    } else {
+      self.animState = r < 0.55 ? 'shoot' : 'attack_slash';
+      label = 'Disparo rápido';
+    }
+
+    self.aiExchanges = (self.aiExchanges ?? 0) + 1;
+    enemy.aiExchanges = (enemy.aiExchanges ?? 0) + 1;
+    this.bumpReadiness(self, 0.008);
+    this.bumpReadiness(enemy, 0.006);
+    if (this.intensityPhase === 'tanteo' && !self.transformed) {
+      label = isUnarmed ? 'Sondeo' : isPolearm ? 'Estocada de prueba' : 'Corte de tanteo';
+    }
+
+    self.animTimer = Math.max(0.28, lockTime * 0.95);
+    self.animDuration = self.animTimer;
+    self.lastActionLabel = label;
+    self.lastMeleeSwingTime = this.time;
+
+    if (dist > reach) return;
     // Detectar choque cuerpo a cuerpo simultáneo
-    if (this.time - enemy.lastMeleeSwingTime <= 0.32 && dist <= 4.0) {
+    if (this.time - enemy.lastMeleeSwingTime <= 0.32 && dist <= 4.3) {
       this.resolveMeleeClash(self, enemy);
       return;
     }
-    this.applyHit(self, enemy, 420, 'physical', 'Golpe rápido', [{ type: 'knockback', force: 4.5 }]);
+    this.applyHit(self, enemy, dmg, 'physical', label, [{ type: 'knockback', force: knock }]);
   }
 
   private resolveMeleeClash(a: FighterRuntime, b: FighterRuntime): void {
@@ -1724,6 +2037,23 @@ export class BattleEngine {
     self.lastActionLabel = ability.name;
     self.metrics.abilitiesUsed += 1;
     self.metrics.abilityBreakdown[ability.name] = (self.metrics.abilityBreakdown[ability.name] ?? 0) + 1;
+
+    // Memoria: el rival recuerda cuántas veces le lanzaste esta misma habilidad
+    if (enemy && enemy.hp > 0 && ability.category !== 'transformation') {
+      if (!enemy.aiMoveMemory) enemy.aiMoveMemory = {};
+      enemy.aiMoveMemory[ability.name] = (enemy.aiMoveMemory[ability.name] ?? 0) + 1;
+    }
+
+    // Si un luchador lanza un poder real, su rival reacciona y deja de contenerse más rápido
+    const isHeavyMove =
+      ability.category === 'beam' ||
+      ability.category === 'meteor' ||
+      ability.category === 'transformation' ||
+      (ability.damage ?? 0) >= 900;
+    this.bumpReadiness(self, isHeavyMove ? 0.06 : 0.018);
+    if (enemy && enemy.hp > 0) {
+      this.bumpReadiness(enemy, isHeavyMove ? 0.08 : 0.014);
+    }
 
     const animMap: Record<string, FighterRuntime['animState']> = {
       slash: 'attack_slash',
@@ -1920,7 +2250,7 @@ export class BattleEngine {
       this.emitVfx({ kind: 'shockwave', x: self.x, y: Math.max(0.25, self.y + 0.15), z: self.z, color: vfxColor, radius });
       this.emitVfx({ kind: 'dust_plume', x: self.x, y: 0.2, z: self.z, color: this.arena.groundColor, radius: radius * 0.75 });
       this.emitElementalVfx(ability.damageType, self.x, self.y, self.z, vfxColor, radius * 0.75);
-      this.damagePillarsInRadius(self.x, self.z, radius, (ability.damage ?? 700) * 0.65);
+      this.damagePillarsInRadius(self.x, self.z, radius, (ability.damage ?? 700) * 0.65, self.index);
 
       if (self.y < 1.2 && (ability.powerScale ?? 1) >= 1.2) {
         this.addCrater(self.x, self.z, radius * 0.55, vfxColor);
@@ -2002,8 +2332,104 @@ export class BattleEngine {
     effects: AbilityEffectDefinition[],
     vfxColor?: string
   ): void {
-    const res = computeDamage(attacker, defender, rawDamage, damageType, this.rng);
     const col = vfxColor ?? effectColor(damageType);
+
+    // Memoria de combate: si el rival ya vio este mismo movimiento 3+ veces (2 para adaptativo),
+    // lo reconoce, lo esquiva y abre ventana inmediata de contraataque.
+    const isGenericBasic =
+      abilityName === 'Sondeo' ||
+      abilityName === 'Corte de tanteo' ||
+      abilityName === 'Estocada de prueba' ||
+      abilityName === 'Ataque rápido' ||
+      abilityName === 'Golpe marcial' ||
+      abilityName === 'Disparo rápido';
+
+    // Etapa 1 — Tanteo: desvío sin esfuerzo ante ataques flojos de sondeo
+    if (
+      this.intensityPhase === 'tanteo' &&
+      isGenericBasic &&
+      !defender.launched &&
+      defender.hp > 0 &&
+      defender.stunnedRemaining <= 0 &&
+      getFighterTemperament(defender) !== 'salvaje' &&
+      this.rng.chance(0.38)
+    ) {
+      defender.metrics.blocks += 1;
+      defender.lastActionLabel = 'Desvío sin esfuerzo';
+      const dx = attacker.x - defender.x;
+      const dz = attacker.z - defender.z;
+      const dLen = Math.max(0.01, Math.hypot(dx, dz));
+      attacker.vx += (dx / dLen) * 5.2;
+      attacker.vz += (dz / dLen) * 5.2;
+      this.emitVfx({
+        kind: 'sonic_ring',
+        x: (attacker.x + defender.x) * 0.5,
+        y: defender.y + 1.35,
+        z: (attacker.z + defender.z) * 0.5,
+        color: '#38bdf8',
+        radius: 1.9,
+      });
+      this.emitEvent('block', defender.index, `${defender.definition.name} desvía ${abilityName} sin esfuerzo.`, {
+        worldX: defender.x,
+        worldY: defender.y + 2.4,
+        worldZ: defender.z,
+        badge: 'DESVÍO',
+      });
+      this.pushCommentary('status', {
+        actorName: attacker.definition.name,
+        targetName: defender.definition.name,
+        tactic: 'deflect',
+      });
+      return;
+    }
+
+    if (!isGenericBasic && defender.hp > 0 && defender.stunnedRemaining <= 0 && !defender.launched) {
+      const seen = defender.aiMoveMemory?.[abilityName] ?? 0;
+      const adaptAt = getMemoryAdaptThreshold(defender);
+      if (seen >= adaptAt + 1 && defender.stamina >= 150 && this.rng.chance(0.76)) {
+        defender.metrics.dodges += 1;
+        defender.aiCounterReady = {
+          until: this.time + 1.8,
+          targetIndex: attacker.index,
+          reason: abilityName,
+        };
+        if (attacker.aiPlan) {
+          attacker.aiPlan = null;
+          attacker.aiPlanCooldown = this.time + 4.5;
+        }
+        defender.lastActionLabel = '¡Ya le leyó el truco!';
+        defender.animState = 'dodge';
+        defender.animTimer = 0.36;
+        defender.animDuration = 0.36;
+        this.emitVfx({
+          kind: 'afterimage',
+          x: defender.x,
+          y: defender.y,
+          z: defender.z,
+          color: defender.activeForm?.auraColor ?? defender.definition.visual?.auraColor ?? '#38bdf8',
+        });
+        if (!defender.aiMoveMemoryAnnounced) defender.aiMoveMemoryAnnounced = [];
+        if (!defender.aiMoveMemoryAnnounced.includes(abilityName)) {
+          defender.aiMoveMemoryAnnounced.push(abilityName);
+          this.emitEvent('dodge', defender.index, `¡${defender.definition.name} ya se aprendió ${abilityName}! Lo esquiva y contraataca.`, {
+            worldX: defender.x, worldY: defender.y + 2.4, worldZ: defender.z, badge: '¡LO LEYÓ!',
+          });
+          this.pushCommentary('status', {
+            actorName: defender.definition.name,
+            targetName: attacker.definition.name,
+            abilityName,
+            tactic: 'read_move',
+          });
+        } else {
+          this.emitEvent('dodge', defender.index, `${defender.definition.name} lee ${abilityName} y lo esquiva.`, {
+            worldX: defender.x, worldY: defender.y + 2.3, worldZ: defender.z, badge: '¡LO LEYÓ!',
+          });
+        }
+        return;
+      }
+    }
+
+    const res = computeDamage(attacker, defender, rawDamage, damageType, this.rng);
 
     if (res.invulnerable) {
       this.emitEvent('block', defender.index, `${defender.definition.name} es invulnerable.`, {
@@ -2014,6 +2440,19 @@ export class BattleEngine {
 
     if (res.dodged) {
       defender.metrics.dodges += 1;
+      if (attacker.aiPlan && attacker.aiPlan.step >= 1) {
+        attacker.aiPlan = null;
+        attacker.aiPlanCooldown = this.time + 4.0;
+        this.emitEvent('dodge', defender.index, `¡${defender.definition.name} esquiva y rompe la jugada de ${attacker.definition.name}!`, {
+          worldX: defender.x, worldY: defender.y + 2.3, worldZ: defender.z, badge: '¡PLAN ROTO!',
+        });
+        this.pushCommentary('status', {
+          actorName: defender.definition.name,
+          targetName: attacker.definition.name,
+          tactic: 'plan_broken',
+        });
+        return;
+      }
       this.emitEvent('dodge', defender.index, `${defender.definition.name} esquiva ${abilityName}.`, {
         worldX: defender.x, worldY: defender.y + 2.3, worldZ: defender.z,
       });
@@ -2027,8 +2466,19 @@ export class BattleEngine {
       });
     }
 
-    const pacedDamage = this.intensityPhase === 'warmup' ? Math.max(1, Math.round(res.finalDamage * 0.82)) : res.finalDamage;
+    const damageScale =
+      this.intensityPhase === 'tanteo'
+        ? 0.72
+        : this.intensityPhase === 'warmup'
+        ? 0.88
+        : 1;
+    const pacedDamage =
+      damageScale < 0.99 ? Math.max(1, Math.round(res.finalDamage * damageScale)) : res.finalDamage;
     defender.hp = Math.max(0, defender.hp - pacedDamage);
+    // Recibir golpes despierta al luchador (más cuanto más duro pegue el rival)
+    const hpHitPct = pacedDamage / Math.max(1, defender.maxHp);
+    this.bumpReadiness(defender, Math.min(0.08, hpHitPct * 0.38));
+    this.bumpReadiness(attacker, Math.min(0.03, hpHitPct * 0.14));
     defender.rage = Math.min(100, defender.rage + (pacedDamage / Math.max(1, defender.maxHp)) * 185);
     defender.battleDamageLevel = Math.max(0, Math.min(1, 1 - defender.hp / Math.max(1, defender.maxHp)));
     attacker.metrics.damageDealt += pacedDamage;
@@ -2038,6 +2488,59 @@ export class BattleEngine {
     attacker.comboCount += 1;
     attacker.comboTimer = 2.6;
     attacker.metrics.maxCombo = Math.max(attacker.metrics.maxCombo ?? 0, attacker.comboCount);
+    if (attacker.comboCount >= 3) {
+      defender.aiLastComboHitAt = this.time;
+    }
+    // Un golpe fuerte o aturdimiento rompe la jugada que estaba armando el rival
+    if (!res.blocked && defender.aiPlan && (hpHitPct > 0.08 || defender.stunnedRemaining > 0.1 || defender.launched)) {
+      defender.aiPlan = null;
+      defender.aiPlanCooldown = this.time + 4.0;
+      this.emitEvent('status', attacker.index, `¡${attacker.definition.name} rompe la jugada de ${defender.definition.name}!`, {
+        worldX: defender.x, worldY: defender.y + 2.4, worldZ: defender.z, badge: '¡PLAN ROTO!',
+      });
+      this.pushCommentary('status', {
+        actorName: attacker.definition.name,
+        targetName: defender.definition.name,
+        tactic: 'plan_broken',
+      });
+    }
+    // Si recibe varios golpes de cerca fuera del tanteo, entiende que pierde en cuerpo a cuerpo y busca cobertura
+    if (
+      !res.blocked &&
+      defender.hp > 0 &&
+      this.intensityPhase !== 'tanteo' &&
+      this.dist3D(attacker, defender) < 6.8 &&
+      getFighterTemperament(defender) !== 'salvaje'
+    ) {
+      defender.aiCloseLossScore = (defender.aiCloseLossScore ?? 0) + hpHitPct * 100;
+      if (
+        defender.aiCloseLossScore >= 11 &&
+        (defender.aiCoverSeekingUntil ?? 0) <= this.time &&
+        this.time - (defender.aiLastShiftAt ?? -20) > 8
+      ) {
+        defender.aiCoverSeekingUntil = this.time + 7.5;
+        defender.aiCloseLossScore = 0;
+        defender.aiLastShiftAt = this.time;
+        defender.metrics.strategySwitches += 1;
+        defender.lastActionLabel = 'Cambia de plan: cobertura';
+        this.emitEvent(
+          'ai_shift',
+          defender.index,
+          `¡${defender.definition.name} nota que de cerca pierde! Toma distancia hacia los edificios.`,
+          {
+            worldX: defender.x,
+            worldY: defender.y + 2.5,
+            worldZ: defender.z,
+            badge: '¡COBERTURA!',
+          }
+        );
+        this.pushCommentary('status', {
+          actorName: defender.definition.name,
+          targetName: attacker.definition.name,
+          tactic: 'retreat_cover',
+        });
+      }
+    }
     defender.metrics.damageTaken += pacedDamage;
     defender.aiThreatMemory[damageType] = (defender.aiThreatMemory[damageType] ?? 0) + pacedDamage;
 
@@ -2128,14 +2631,56 @@ export class BattleEngine {
     }
 
     if (pacedDamage > 920 || res.isCrit) {
-      this.hitStopRemaining = Math.max(this.hitStopRemaining, res.isCrit ? 0.075 : 0.045);
+      this.hitStopRemaining = Math.max(this.hitStopRemaining, res.isCrit ? 0.08 : 0.048);
       if (res.isCrit && pacedDamage > 950) {
-        this.triggerImpactFrame(col, true, 'slash', 0.13);
+        this.triggerImpactFrame(col, true, 'slash', 0.14);
       }
       this.emitVfx({ kind: 'rubble_burst', x: defender.x, y: Math.max(0.25, defender.y), z: defender.z, color: this.arena.groundColor, radius: 2.8 });
       this.emitVfx({ kind: 'dust_plume', x: defender.x, y: Math.max(0.2, defender.y * 0.3), z: defender.z, color: this.arena.groundColor, radius: res.isCrit ? 3.2 : 2.2 });
       if (defender.y < 1.8) {
         this.addDecal('crack', defender.x, defender.z, res.isCrit ? 2.6 : 1.8, '#171412', 0.65);
+      }
+    }
+
+    // Lanzamiento estilo anime / Dragon Ball en golpes críticos, fuertes o cierres de combo
+    const isComboFinisher = attacker.comboCount >= 3 && attacker.comboCount % 3 === 0;
+    const isMegaHit = !res.blocked && defender.hp > 0 && (res.isCrit || pacedDamage >= 860 || isComboFinisher);
+    if (isMegaHit && this.intensityPhase !== 'tanteo') {
+      const ldx = defender.x - attacker.x;
+      const ldz = defender.z - attacker.z;
+      const ld = Math.max(0.01, Math.hypot(ldx, ldz));
+      const nx = ldx / ld;
+      const nz = ldz / ld;
+      const phaseBoost = this.intensityPhase === 'climax' ? 1.28 : this.intensityPhase === 'escalation' ? 1.12 : 0.88;
+      const launchSpeed = Math.min(40, (21 + (res.isCrit ? 8 : 0) + (isComboFinisher ? 5 : 0)) * phaseBoost);
+      const curSpeed = Math.hypot(defender.vx, defender.vz);
+      if (curSpeed < launchSpeed * 0.92) {
+        defender.vx = nx * launchSpeed;
+        defender.vz = nz * launchSpeed;
+        defender.vy = Math.max(defender.vy, 6.2 + launchSpeed * 0.22);
+        defender.launched = true;
+        defender.grounded = false;
+        this.emitVfx({ kind: 'sonic_ring', x: defender.x, y: defender.y + 1.2, z: defender.z, dirX: nx, dirZ: nz, color: col, radius: 4.8 });
+        this.emitVfx({ kind: 'speed_lines', x: defender.x, y: defender.y + 1.0, z: defender.z, dirX: nx, dirZ: nz, color: col, radius: 3.4 });
+      }
+      // Persecución relámpago estilo DBZ tras mandar lejos al rival
+      const chaseChance = this.intensityPhase === 'climax' ? 0.68 : this.intensityPhase === 'escalation' ? 0.52 : 0.34;
+      if (
+        defender.launched &&
+        attacker.hp > 0 &&
+        attacker.stunnedRemaining <= 0 &&
+        !attacker.activeBeamId &&
+        !attacker.grab &&
+        attacker.stamina >= attacker.maxStamina * 0.18 &&
+        this.rng.chance(chaseChance)
+      ) {
+        this.emitVfx({ kind: 'afterimage', x: attacker.x, y: attacker.y, z: attacker.z, color: col });
+        this.emitVfx({ kind: 'speed_tunnel', x: attacker.x, y: attacker.y + 1.1, z: attacker.z, dirX: nx, dirZ: nz, color: col });
+        attacker.vx = nx * Math.min(34, launchSpeed * 0.92);
+        attacker.vz = nz * Math.min(34, launchSpeed * 0.92);
+        attacker.vy = Math.max(attacker.vy, defender.vy * 0.55);
+        attacker.chasing = true;
+        attacker.stamina = Math.max(0, attacker.stamina - attacker.maxStamina * 0.08);
       }
     }
 
@@ -2341,9 +2886,10 @@ export class BattleEngine {
           source.transformRemaining = dur;
           source.metrics.transformations += 1;
           if (source.definition.flight?.enabled) {
-            source.vy = Math.max(source.vy, 7);
+            source.vy = Math.max(source.vy, 6);
             source.grounded = false;
             source.isFlying = true;
+            source.aiFlightUntil = this.time + 2.8;
           }
           this.pushStatus(source, 'transformation', 'Transformación', dur, eff.multiplier ?? 1.35, color, abilityName);
           this.emitVfx({ kind: 'transform_pillar', x: source.x, y: 0, z: source.z, color, radius: 5.0 });
@@ -2408,17 +2954,32 @@ export class BattleEngine {
           break;
         }
         case 'knockback': {
-          const force = eff.force ?? 10;
+          const baseForce = eff.force ?? 10;
+          const phaseScale =
+            this.intensityPhase === 'tanteo'
+              ? 1.15
+              : this.intensityPhase === 'warmup'
+              ? 1.55
+              : 2.05;
+          const force = Math.min(44, baseForce * phaseScale);
           const dx = target.x - source.x;
           const dz = target.z - source.z;
           const d = Math.max(0.01, Math.hypot(dx, dz));
-          target.vx += (dx / d) * force;
-          target.vz += (dz / d) * force;
-          // Impulso vertical parabólico en golpes fuertes
-          if (force >= 11) {
-            target.vy = Math.max(target.vy, 6 + force * 0.42);
+          const nx = dx / d;
+          const nz = dz / d;
+          target.vx += nx * force;
+          target.vz += nz * force;
+          const spd = Math.hypot(target.vx, target.vz);
+          if (spd > 44) {
+            target.vx = (target.vx / spd) * 44;
+            target.vz = (target.vz / spd) * 44;
+          }
+          // Impulso parabólico estilo Dragon Ball en golpes fuertes
+          if (baseForce >= 9 || force >= 16) {
+            target.vy = Math.max(target.vy, 5.5 + force * 0.28);
             target.grounded = false;
             target.launched = true;
+            this.emitVfx({ kind: 'sonic_ring', x: target.x, y: target.y + 1.2, z: target.z, dirX: nx, dirZ: nz, color: '#f8fafc', radius: Math.min(6.5, 2.8 + force * 0.1) });
           }
           break;
         }
@@ -2455,10 +3016,40 @@ export class BattleEngine {
     });
   }
 
-  private damagePillarsInRadius(x: number, z: number, radius: number, dmg: number): void {
+  private announceCoverBroken(coverX: number, coverZ: number, attackerIndex?: number): void {
+    const attacker = attackerIndex !== undefined ? this.fighters[attackerIndex] : undefined;
+    for (const f of this.fighters) {
+      if (f.hp <= 0 || (f.aiCoverSeekingUntil ?? 0) <= this.time) continue;
+      if (attackerIndex !== undefined && f.index === attackerIndex) continue;
+      if (Math.hypot(f.x - coverX, f.z - coverZ) <= 10.5) {
+        f.aiCoverSeekingUntil = 0;
+        f.metrics.strategySwitches += 1;
+        f.lastActionLabel = '¡Sin refugio!';
+        const breakerName = attacker?.definition.name ?? this.getNearestEnemy(f)?.definition.name ?? 'Su rival';
+        this.emitEvent(
+          'ai_shift',
+          attacker?.index,
+          `¡${breakerName} le derriba el refugio a ${f.definition.name}! ¡Sin cobertura!`,
+          {
+            worldX: f.x,
+            worldY: f.y + 2.5,
+            worldZ: f.z,
+            badge: '¡SIN REFUGIO!',
+          }
+        );
+        this.pushCommentary('status', {
+          actorName: breakerName,
+          targetName: f.definition.name,
+          tactic: 'break_cover',
+        });
+      }
+    }
+  }
+
+  private damagePillarsInRadius(x: number, z: number, radius: number, dmg: number, attackerIndex?: number): void {
     if (!this.arena.pillarDestructible) return;
     for (const o of this.props) {
-      if (o.state === 'idle' && Math.hypot(o.x - x, o.z - z) <= radius + o.radius) this.hurtProp(o, dmg);
+      if (o.state === 'idle' && Math.hypot(o.x - x, o.z - z) <= radius + o.radius) this.hurtProp(o, dmg, attackerIndex);
     }
     for (const p of this.pillars) {
       if (p.destroyed) continue;
@@ -2472,14 +3063,15 @@ export class BattleEngine {
           this.addCrater(p.x, p.z, 2.8, this.arena.accentColor);
           this.emitVfx({ kind: 'debris', x: p.x, y: 2.0, z: p.z, color: this.arena.groundColor, radius: 3.2 });
           this.emitVfx({ kind: 'dust_plume', x: p.x, y: 0.5, z: p.z, color: this.arena.groundColor, radius: 4.0 });
-          this.emitEvent('pillar_break', undefined, '¡Un pilar de la arena se derrumba en escombros!');
+          this.emitEvent('pillar_break', attackerIndex, '¡Un pilar de la arena se derrumba en escombros!');
           this.pushCommentary('pillar_break', { arenaName: this.arena.name });
+          this.announceCoverBroken(p.x, p.z, attackerIndex);
         }
       }
     }
   }
 
-  private hurtProp(o: PropRuntime, dmg: number): void {
+  private hurtProp(o: PropRuntime, dmg: number, attackerIndex?: number): void {
     o.hp -= dmg;
     if (o.hp > 0 || o.state === 'destroyed') return;
     o.state = 'destroyed';
@@ -2487,10 +3079,77 @@ export class BattleEngine {
     this.emitVfx({ kind: 'debris', x: o.x, y: 1.5, z: o.z, color: this.arena.groundColor, radius: o.radius * 1.8 });
     this.emitVfx({ kind: 'dust_plume', x: o.x, y: 0.4, z: o.z, color: this.arena.groundColor, radius: o.radius * 2.2 });
     if (o.kind === 'building' || o.kind === 'house') {
-      this.emitEvent('pillar_break', undefined, '¡Un edificio se viene abajo!');
+      this.emitEvent('pillar_break', attackerIndex, '¡Un edificio se viene abajo!');
       this.pushCommentary('pillar_break', { arenaName: this.arena.name });
+      this.announceCoverBroken(o.x, o.z, attackerIndex);
     } else if (o.kind === 'car') {
       this.emitVfx({ kind: 'burst', x: o.x, y: 1, z: o.z, color: '#f97316', radius: 3 });
+    } else if (o.kind === 'barrel') {
+      const blastR = 6.8;
+      this.emitVfx({ kind: 'burst', x: o.x, y: 1.0, z: o.z, color: '#f97316', radius: blastR * 0.72 });
+      this.emitVfx({ kind: 'shockwave', x: o.x, y: 0.35, z: o.z, color: '#fb923c', radius: blastR });
+      this.emitVfx({ kind: 'fire_vortex', x: o.x, y: 0.25, z: o.z, color: '#ef4444', radius: 3.4 });
+      this.addCrater(o.x, o.z, 3.1, '#f97316');
+      this.addDecal('scorch', o.x, o.z, 4.0, '#1c120d', 0.85);
+      for (const f of this.fighters) {
+        if (f.hp <= 0 || f.invulnerableRemaining > 0) continue;
+        const dx = f.x - o.x;
+        const dz = f.z - o.z;
+        const d = Math.hypot(dx, dz);
+        if (d < blastR && f.y < 5.5) {
+          const falloff = 1 - d / blastR;
+          const dealt = Math.round(920 * (0.4 + 0.6 * falloff));
+          f.hp = Math.max(0, f.hp - dealt);
+          f.metrics.damageTaken += dealt;
+          const inv = 1 / Math.max(0.25, d);
+          f.vx += dx * inv * (14 * falloff + 4);
+          f.vz += dz * inv * (14 * falloff + 4);
+          f.vy = Math.max(f.vy, 6.5 * falloff + 3.0);
+          f.launched = true;
+          f.grounded = false;
+        }
+      }
+      this.emitEvent('pillar_break', undefined, '¡Un barril estalla y desencadena una explosión!');
+      // Reacción en cadena sobre otros barriles, objetos y pilares cercanos
+      this.damagePillarsInRadius(o.x, o.z, 6.2, 950);
+    } else if (o.kind === 'crystal') {
+      const auraR = 8.5;
+      this.emitVfx({ kind: 'shockwave', x: o.x, y: 0.5, z: o.z, color: '#38bdf8', radius: auraR });
+      this.emitVfx({ kind: 'sonic_ring', x: o.x, y: 1.3, z: o.z, color: '#7dd3fc', radius: auraR * 0.78 });
+      this.emitVfx({ kind: 'heal', x: o.x, y: 1.2, z: o.z, color: '#38bdf8', radius: 3.6 });
+      for (const f of this.fighters) {
+        if (f.hp <= 0) continue;
+        const d = Math.hypot(f.x - o.x, f.z - o.z);
+        if (d < auraR) {
+          f.mana = Math.min(f.maxMana, f.mana + f.maxMana * 0.22);
+          f.stamina = Math.min(f.maxStamina, f.stamina + f.maxStamina * 0.25);
+        }
+      }
+      this.emitEvent('status', undefined, '¡Un cristal estalla y libera energía pura en la arena!');
+    } else if (o.kind === 'statue') {
+      const slamR = 4.8;
+      this.emitVfx({ kind: 'rubble_burst', x: o.x, y: 1.2, z: o.z, color: this.arena.groundColor, radius: 4.4 });
+      this.emitVfx({ kind: 'shockwave', x: o.x, y: 0.3, z: o.z, color: this.arena.accentColor, radius: slamR });
+      this.addDecal('crack', o.x, o.z, 3.6, '#1f1b18', 0.75);
+      for (const f of this.fighters) {
+        if (f.hp <= 0 || f.invulnerableRemaining > 0) continue;
+        const dx = f.x - o.x;
+        const dz = f.z - o.z;
+        const d = Math.hypot(dx, dz);
+        if (d < slamR && f.y < 3.5) {
+          const falloff = 1 - d / slamR;
+          const dealt = Math.round(520 * (0.45 + 0.55 * falloff));
+          f.hp = Math.max(0, f.hp - dealt);
+          f.metrics.damageTaken += dealt;
+          const inv = 1 / Math.max(0.25, d);
+          f.vx += dx * inv * (10 * falloff + 3);
+          f.vz += dz * inv * (10 * falloff + 3);
+          f.vy = Math.max(f.vy, 4.5 * falloff + 1.8);
+          f.grounded = false;
+        }
+      }
+      this.emitEvent('pillar_break', attackerIndex, '¡Una estatua se desploma en pedazos!');
+      this.announceCoverBroken(o.x, o.z, attackerIndex);
     }
   }
 
@@ -2507,8 +3166,12 @@ export class BattleEngine {
   private updateGrab(f: FighterRuntime, enemy: FighterRuntime, dt: number): boolean {
     f.throwCooldown = Math.max(0, (f.throwCooldown ?? 4) - dt);
     if (!f.grab) {
-      if (f.throwCooldown > 0 || f.attackLockRemaining > 0 || this.intensityPhase === 'warmup') return false;
-      if (this.dist3D(f, enemy) < PROP_TUNING.minEnemyDistance || enemy.flee) return false;
+      // Uso del entorno desbloqueado desde "En serio" (34 s o 62 % de vida)
+      const canUseEnv = this.intensityPhase === 'escalation' || this.intensityPhase === 'climax';
+      if (f.throwCooldown > 0 || f.attackLockRemaining > 0 || !canUseEnv) return false;
+      const minEnemyDist =
+        this.intensityPhase === 'climax' ? PROP_TUNING.minEnemyDistance * 0.85 : PROP_TUNING.minEnemyDistance;
+      if (this.dist3D(f, enemy) < minEnemyDist || enemy.flee) return false;
       let best: PropRuntime | undefined;
       let bestScore = 0;
       for (const o of this.props) {
@@ -2645,25 +3308,47 @@ export class BattleEngine {
       f.y += f.vy * dt;
       f.z += f.vz * dt;
 
-      // Colisión contra el suelo real deformable por cráteres + impacto sísmico
+      // Colisión contra el suelo real deformable por cráteres + rebotes múltiples estilo anime
       const groundY = this.getGroundHeightAt(f.x, f.z);
       if (f.y <= groundY) {
         const impactVy = Math.abs(f.vy);
+        const hSpeed = Math.hypot(f.vx, f.vz);
         f.y = groundY;
-        if (f.launched && impactVy > 10.5) {
-          const slamDmg = Math.round(impactVy * 22);
+        if (f.launched && (impactVy > 9.0 || hSpeed > 13.5)) {
+          const slamDmg = Math.round(impactVy * 18 + hSpeed * 6);
           f.hp = Math.max(0, f.hp - slamDmg);
           f.metrics.damageTaken += slamDmg;
           const credit = this.getNearestEnemy(f);
           if (credit) credit.metrics.damageDealt += slamDmg;
-          this.addCrater(f.x, f.z, Math.min(4.8, impactVy * 0.24), '#1f1916');
-          this.emitVfx({ kind: 'shockwave', x: f.x, y: groundY + 0.15, z: f.z, color: '#f59e0b', radius: 4.0 });
-          this.emitEvent('damage', credit?.index, `¡${f.definition.name} se estrella contra el suelo! (-${slamDmg})`, {
-            value: slamDmg, worldX: f.x, worldY: groundY + 1.8, worldZ: f.z, isCrit: true,
-          });
-          this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.06);
-          f.vy = impactVy * 0.28; // Rebote dramático
-          f.launched = false;
+          this.addCrater(f.x, f.z, Math.min(5.2, Math.max(2.0, impactVy * 0.22 + hSpeed * 0.08)), '#1f1916');
+          this.addDecal('crack', f.x, f.z, Math.min(3.8, 1.8 + hSpeed * 0.07), '#171412', 0.72);
+          this.emitVfx({ kind: 'shockwave', x: f.x, y: groundY + 0.18, z: f.z, color: '#f59e0b', radius: Math.min(6.2, 3.2 + hSpeed * 0.1) });
+          this.emitVfx({ kind: 'dust_plume', x: f.x, y: groundY + 0.25, z: f.z, color: this.arena.groundColor, radius: Math.min(4.8, 2.4 + hSpeed * 0.09) });
+          if (impactVy > 11.5) {
+            this.emitEvent('damage', credit?.index, `¡${f.definition.name} rebota contra el suelo! (-${slamDmg})`, {
+              value: slamDmg, worldX: f.x, worldY: groundY + 1.8, worldZ: f.z, isCrit: true,
+            });
+            this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.055);
+          }
+          // Rebote tipo piedra en el agua: conserva inercia horizontal y vuelve a elevarse
+          const skipPower = impactVy * 0.44 + hSpeed * 0.18;
+          if (hSpeed > 14.5) {
+            f.vy = Math.max(4.6, Math.min(13.0, skipPower));
+            f.vx *= 0.68;
+            f.vz *= 0.68;
+            f.grounded = false;
+            f.launched = true;
+          } else if (impactVy > 11.5) {
+            f.vy = Math.min(10.5, impactVy * 0.36);
+            f.vx *= 0.58;
+            f.vz *= 0.58;
+            f.grounded = false;
+            f.launched = false;
+          } else {
+            f.vy = 0;
+            f.grounded = true;
+            f.launched = false;
+          }
         } else {
           f.vy = 0;
           f.grounded = true;
@@ -2671,11 +3356,13 @@ export class BattleEngine {
         }
       }
 
-      const damping = Math.exp((f.grounded ? -5.6 : -2.6) * dt);
+      // Menor fricción aérea cuando sale despedido para que cruce gran parte de la arena
+      const dragRate = f.launched ? -0.82 : f.grounded ? -5.4 : -2.25;
+      const damping = Math.exp(dragRate * dt);
       f.vx *= damping;
       f.vz *= damping;
 
-      // Colisión contra pilares (solo si está a su altura)
+      // Colisión contra pilares (solo si está a su altura): los lanzamientos fuertes los atraviesan
       for (const p of this.pillars) {
         if (p.destroyed || f.y > p.height) continue;
         const dx = f.x - p.x;
@@ -2685,11 +3372,16 @@ export class BattleEngine {
         if (dist < minDist && dist > 0.001) {
           const speed = Math.hypot(f.vx, f.vz);
           if (speed > 8.5 && this.arena.pillarDestructible) {
-            p.hp -= speed * 95;
+            p.hp -= speed * (f.launched ? 180 : 95);
             if (p.hp <= 0) {
               p.destroyed = true;
-              this.emitVfx({ kind: 'debris', x: p.x, y: 2.2, z: p.z, color: this.arena.groundColor, radius: 2.6 });
+              this.emitVfx({ kind: 'debris', x: p.x, y: 2.2, z: p.z, color: this.arena.groundColor, radius: 3.4 });
+              this.emitVfx({ kind: 'dust_plume', x: p.x, y: 1.0, z: p.z, color: this.arena.groundColor, radius: 4.0 });
               this.emitEvent('pillar_break', undefined, '¡Un impacto destruye un pilar!');
+              if (f.launched) {
+                f.vx *= 0.78;
+                f.vz *= 0.78;
+              }
               continue;
             }
           }
@@ -2784,17 +3476,18 @@ export class BattleEngine {
         f.metrics.damageTaken += wallDmg;
         const credit = this.getNearestEnemy(f);
         if (credit) credit.metrics.damageDealt += wallDmg;
-        this.emitVfx({ kind: 'rubble_burst', x: f.x, y: Math.max(0.8, f.y + 1.0), z: f.z, color: this.arena.groundColor, radius: 3.5 });
-        this.emitVfx({ kind: 'dust_plume', x: f.x, y: Math.max(0.3, f.y * 0.4), z: f.z, color: this.arena.groundColor, radius: 3.6 });
+        this.emitVfx({ kind: 'rubble_burst', x: f.x, y: Math.max(0.8, f.y + 1.0), z: f.z, color: this.arena.groundColor, radius: 3.8 });
+        this.emitVfx({ kind: 'dust_plume', x: f.x, y: Math.max(0.3, f.y * 0.4), z: f.z, color: this.arena.groundColor, radius: 4.0 });
         this.emitVfx({ kind: 'crimson_splatter', x: f.x, y: f.y + 1.2, z: f.z, dirX: -nx, dirZ: -nz, color: '#991b1b', radius: 1.5 });
         this.addDecal('crimson', f.x, f.z, 1.9, '#7f1d1d', 0.8);
-        this.emitVfx({ kind: 'shockwave', x: f.x, y: Math.max(0.3, f.y + 0.8), z: f.z, color: this.arena.accentColor, radius: 4.5 });
-        this.emitEvent('damage', credit?.index, `¡${f.definition.name} destruye el borde de la arena! (-${wallDmg})`, {
+        this.emitVfx({ kind: 'shockwave', x: f.x, y: Math.max(0.3, f.y + 0.8), z: f.z, color: this.arena.accentColor, radius: 5.5 });
+        this.emitEvent('damage', credit?.index, `¡${f.definition.name} rebota contra el borde de la arena! (-${wallDmg})`, {
           value: wallDmg, worldX: f.x, worldY: f.y + 2.2, worldZ: f.z, isCrit: true,
         });
-        f.vx *= -0.45;
-        f.vz *= -0.45;
-        this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.065);
+        f.vx *= -0.58;
+        f.vz *= -0.58;
+        f.vy = Math.max(f.vy, 4.5);
+        this.hitStopRemaining = Math.max(this.hitStopRemaining, 0.07);
       }
       f.x = nx * maxR;
       f.z = nz * maxR;
@@ -2881,8 +3574,21 @@ export class BattleEngine {
           if (pillar.destroyed || p.y > pillar.height) continue;
           if (Math.hypot(p.x - pillar.x, p.z - pillar.z) <= pillar.radius + p.radius * 0.7) {
             hit = true;
-            this.damagePillarsInRadius(p.x, p.z, 1.5, p.damage * 0.7);
+            this.damagePillarsInRadius(p.x, p.z, 1.8, p.damage * 0.9, p.ownerIndex);
             this.emitVfx({ kind: 'burst', x: p.x, y: p.y, z: p.z, color: p.color, radius: 1.3 });
+            break;
+          }
+        }
+      }
+
+      if (!hit) {
+        for (const o of this.props) {
+          if (o.state !== 'idle' || p.y > o.height + 0.6) continue;
+          if (o.kind !== 'building' && o.kind !== 'house' && o.kind !== 'statue' && o.kind !== 'rock') continue;
+          if (Math.hypot(p.x - o.x, p.z - o.z) <= o.radius + p.radius * 0.75) {
+            hit = true;
+            this.hurtProp(o, Math.max(950, p.damage * 1.15), p.ownerIndex);
+            this.emitVfx({ kind: 'burst', x: p.x, y: p.y, z: p.z, color: p.color, radius: 1.6 });
             break;
           }
         }
@@ -3019,7 +3725,7 @@ export class BattleEngine {
         beam.tickTimer = 0.28;
         const tickDmg = beam.damagePerSecond * 0.28;
         this.applyHit(attacker, target, tickDmg, beam.damageType, beam.abilityName, [{ type: 'knockback', force: 4.5 }], beam.color);
-        this.damagePillarsInRadius(target.x, target.z, 2.5, tickDmg * 0.8);
+        this.damagePillarsInRadius(target.x, target.z, 2.8, tickDmg * 1.1, attacker.index);
       }
 
       if (beam.remaining > 0 && attacker.hp > 0) {
@@ -3038,7 +3744,7 @@ export class BattleEngine {
       m.y += m.vy * dt;
       if (m.y <= m.radius * 0.4) {
         this.addCrater(m.x, m.z, m.impactRadius * 0.65, m.color);
-        this.damagePillarsInRadius(m.x, m.z, m.impactRadius, m.damage * 0.9);
+        this.damagePillarsInRadius(m.x, m.z, m.impactRadius, m.damage * 0.9, m.ownerIndex);
         this.emitVfx({ kind: 'meteor_impact', x: m.x, y: 0.4, z: m.z, color: m.color, radius: m.impactRadius });
         this.emitVfx({ kind: 'dust_plume', x: m.x, y: 0.5, z: m.z, color: this.arena.groundColor, radius: m.impactRadius * 0.95 });
         this.emitElementalVfx(m.damageType, m.x, 0.3, m.z, m.color, m.impactRadius * 0.65);

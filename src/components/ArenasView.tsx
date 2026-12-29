@@ -125,6 +125,9 @@ export const ArenasView: React.FC<ArenasViewProps> = ({
                 <option value="tournament">Torneo de las Artes</option>
                 <option value="night_city">Ciudad Nocturna</option>
                 <option value="collapsing_planet">Planeta Colapsando</option>
+                <option value="sky_citadel">Ciudadela Celeste</option>
+                <option value="frozen_abyss">Abismo Glacial</option>
+                <option value="dojo_temple">Templo del Vacío</option>
               </select>
             </label>
             <label className="space-y-1">

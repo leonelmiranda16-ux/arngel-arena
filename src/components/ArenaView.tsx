@@ -55,6 +55,8 @@ interface ArenaViewProps {
   onChangeRuleMode: (mode: BattleRuleMode) => void;
   onChangeSeed: (seed: number) => void;
   onBattleFinished: (record: BattleRecord) => void;
+  onOpenImport?: () => void;
+  onOpenCharacters?: () => void;
 }
 
 const SPEED_OPTIONS = [0.5, 1, 2, 4];
@@ -80,6 +82,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   onChangeRuleMode,
   onChangeSeed,
   onBattleFinished,
+  onOpenImport,
+  onOpenCharacters,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<SceneManager | null>(null);
@@ -99,8 +103,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>('dynamic');
   const [teamMode, setTeamMode] = useState<BattleMode>('1v1');
-  const [allyAId, setAllyAId] = useState<string>(() => characters[2]?.id ?? characters[0]?.id ?? 'vegeta');
-  const [allyBId, setAllyBId] = useState<string>(() => characters[3]?.id ?? characters[1]?.id ?? 'sasuke');
+  const [allyAId, setAllyAId] = useState<string>(() => characters[2]?.id ?? characters[0]?.id ?? '');
+  const [allyBId, setAllyBId] = useState<string>(() => characters[3]?.id ?? characters[1]?.id ?? '');
   const [survivalWave, setSurvivalWave] = useState(1);
   const [survivalHpRatio, setSurvivalHpRatio] = useState(1);
   const [survivalNextHpRatio, setSurvivalNextHpRatio] = useState(1);
@@ -230,8 +234,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       audio?.playDeathBlow();
     }
 
+    const isBadgeEvent = Boolean(ev.badge) && (ev.kind === 'ai_shift' || ev.kind === 'block' || ev.kind === 'dodge' || ev.kind === 'status');
     if (
-      (ev.kind === 'damage' || ev.kind === 'heal' || ev.kind === 'dodge') &&
+      (isBadgeEvent || ev.kind === 'damage' || ev.kind === 'heal' || ev.kind === 'dodge') &&
       ev.worldX !== undefined &&
       ev.worldZ !== undefined &&
       sceneRef.current
@@ -239,38 +244,44 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       const proj = sceneRef.current.projectToScreen(ev.worldX, ev.worldY ?? 2.3, ev.worldZ);
       if (proj.visible) {
         const id = ++floatIdRef.current;
-        const text =
-          ev.kind === 'dodge'
-            ? 'ESQUIVA'
-            : ev.kind === 'heal'
-            ? `+${ev.value}`
-            : ev.isCrit
-            ? `¡${ev.value}!`
-            : String(ev.value);
-        const color =
-          ev.kind === 'heal'
-            ? '#34d399'
-            : ev.kind === 'dodge'
-            ? '#7dd3fc'
-            : ev.isCrit
-            ? '#fbbf24'
-            : ev.isWeakness
-            ? '#f97316'
-            : '#f8fafc';
+        const text = ev.badge
+          ? ev.badge
+          : ev.kind === 'dodge'
+          ? 'ESQUIVA'
+          : ev.kind === 'heal'
+          ? `+${ev.value}`
+          : ev.isCrit
+          ? `¡${ev.value}!`
+          : String(ev.value);
+        const color = ev.badge
+          ? ev.badge === 'DESVÍO' || ev.badge === '¡LO LEYÓ!'
+            ? '#38bdf8'
+            : ev.badge === '¡SIN REFUGIO!' || ev.badge === '¡PLAN ROTO!'
+            ? '#fb7185'
+            : '#f59e0b'
+          : ev.kind === 'heal'
+          ? '#34d399'
+          : ev.kind === 'dodge'
+          ? '#7dd3fc'
+          : ev.isCrit
+          ? '#fbbf24'
+          : ev.isWeakness
+          ? '#f97316'
+          : '#f8fafc';
         setFloatingNumbers((prev) => [
           ...prev.slice(-10),
           {
             id,
             text,
-            screenX: proj.x + (Math.random() - 0.5) * 34,
-            screenY: proj.y,
+            screenX: proj.x + (ev.badge ? 0 : (Math.random() - 0.5) * 34),
+            screenY: proj.y + (ev.badge ? -16 : 0),
             color,
-            isCrit: ev.isCrit,
+            isCrit: Boolean(ev.isCrit || ev.badge),
           },
         ]);
         window.setTimeout(() => {
           setFloatingNumbers((prev) => prev.filter((item) => item.id !== id));
-        }, 980);
+        }, ev.badge ? 1350 : 980);
       }
     }
   };
@@ -358,6 +369,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             ];
           });
         }
+      } else {
+        scene.renderIdle(elapsed);
       }
       scene.scheduleNextFrame(tick);
     };
@@ -388,6 +401,14 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   // Re-cargar arena y luchadores cuando cambian selecciones, escenario, reglas, modo o repetición
   useEffect(() => {
+    if (!charA || !charB) {
+      engineRef.current = null;
+      setSnapshot(null);
+      if (sceneRef.current && arena) {
+        sceneRef.current.loadArena(expandArena(arena));
+      }
+      return;
+    }
     startBattle(seed, autoReplayNonce > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [charA?.id, charB?.id, allyA?.id, allyB?.id, teamMode, arena?.id, ruleMode, autoReplayNonce]);
@@ -518,6 +539,36 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     <div className="relative h-full w-full overflow-hidden bg-[#090b10]">
       {/* Contenedor dedicado para Three.js (sin backdrop-blur encima) */}
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
+
+      {/* Estado vacío cuando la lista de personajes parte desde cero */}
+      {characters.length === 0 && (
+        <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-[#090b10]/70 p-6">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0d111a]/95 p-6 text-center shadow-2xl">
+            <h2 className="font-display text-2xl font-bold text-white">Sin personajes todavía</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              La lista está limpia para que partas desde cero. Crea tu primer luchador o importa un archivo JSON para iniciar el combate.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              {onOpenCharacters && (
+                <button
+                  onClick={onOpenCharacters}
+                  className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition-colors"
+                >
+                  Crear personaje
+                </button>
+              )}
+              {onOpenImport && (
+                <button
+                  onClick={onOpenImport}
+                  className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 transition-colors"
+                >
+                  Importar JSON
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Impact Frame cinematográfico de alto contraste y líneas de velocidad radiales */}
       {snapshot?.impactFrame && (() => {
@@ -922,15 +973,19 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                           snapshot.intensityPhase === 'climax'
                             ? 'text-red-400'
                             : snapshot.intensityPhase === 'escalation'
+                            ? 'text-orange-300'
+                            : snapshot.intensityPhase === 'warmup'
                             ? 'text-amber-300'
                             : 'text-sky-300'
                         }
                       >
                         {snapshot.intensityPhase === 'climax'
-                          ? 'Poder total'
+                          ? 'Sin límites'
                           : snapshot.intensityPhase === 'escalation'
-                          ? 'Escalada'
-                          : 'Calentamiento'}
+                          ? 'En serio'
+                          : snapshot.intensityPhase === 'warmup'
+                          ? 'Se calientan'
+                          : 'Tanteo'}
                       </span>
                       <span className="font-mono-num text-slate-400">{snapshot.powerUnlockPct}%</span>
                     </div>
@@ -940,6 +995,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                           snapshot.intensityPhase === 'climax'
                             ? 'bg-red-500'
                             : snapshot.intensityPhase === 'escalation'
+                            ? 'bg-orange-400'
+                            : snapshot.intensityPhase === 'warmup'
                             ? 'bg-amber-400'
                             : 'bg-sky-400'
                         }`}
@@ -1490,8 +1547,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                     onChange={(e) => handleCameraChange(e.target.value as CameraMode)}
                     className="bg-transparent text-xs text-slate-200 focus:outline-none"
                   >
-                    <option value="dynamic" className="bg-slate-900">Dinámica</option>
-                    <option value="side" className="bg-slate-900">Lateral</option>
+                    <option value="dynamic" className="bg-slate-900">Dinámica: Cine</option>
+                    <option value="dynamic_action" className="bg-slate-900">Dinámica: Acción</option>
+                    <option value="dynamic_aerial" className="bg-slate-900">Dinámica: Órbita</option>
                     <option value="overhead" className="bg-slate-900">Cenital</option>
                     <option value="free" className="bg-slate-900">Libre (ratón)</option>
                   </select>

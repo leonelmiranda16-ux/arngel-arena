@@ -827,28 +827,33 @@ export function updateFighterRig(
     rig.prevVy = f.vy;
     rig.squashY = 1;
   } else {
-    // Detectar despegue / aterrizaje para squash & stretch orgánico
+    // Detectar despegue / aterrizaje / impacto para squash & stretch orgánico
     const dvY = f.vy - rig.prevVy;
-    if (f.grounded && rig.prevVy < -6.5) {
-      rig.squashY = Math.min(rig.squashY, 0.78);
+    if (f.grounded && rig.prevVy < -6.0) {
+      rig.squashY = Math.min(rig.squashY, 0.74);
     } else if (!f.grounded && dvY > 6.5) {
-      rig.squashY = Math.max(rig.squashY, 1.18);
+      rig.squashY = Math.max(rig.squashY, 1.2);
+    } else if (f.animState === 'hit' && f.animTimer > (f.animDuration || 0.22) * 0.6) {
+      rig.squashY = Math.min(rig.squashY, 0.86);
+    } else if (f.launched && Math.hypot(f.vx, f.vz) > 18) {
+      rig.squashY = Math.max(rig.squashY, 1.14);
     }
     rig.prevVy = f.vy;
-    rig.squashY = THREE.MathUtils.lerp(rig.squashY, 1.0, 1 - Math.exp(-10 * safeDt));
+    rig.squashY = THREE.MathUtils.lerp(rig.squashY, 1.0, 1 - Math.exp(-11.5 * safeDt));
 
     const snapDist = Math.hypot(f.x - rig.smoothX, f.z - rig.smoothZ);
-    if (snapDist > 6.5) {
+    if (snapDist > 9.0) {
       // Teletransporte instantáneo: no arrastrar desde el origen
       rig.smoothX = f.x;
       rig.smoothY = f.y;
       rig.smoothZ = f.z;
       rig.smoothFacing = f.facing;
     } else {
-      rig.smoothX = THREE.MathUtils.lerp(rig.smoothX, f.x, kPos);
-      rig.smoothY = THREE.MathUtils.lerp(rig.smoothY, f.y, kPos);
-      rig.smoothZ = THREE.MathUtils.lerp(rig.smoothZ, f.z, kPos);
-      rig.smoothFacing = lerpAngle(rig.smoothFacing, targetFacing, 1 - Math.exp(-14 * safeDt));
+      const kPosDyn = f.launched ? 1 - Math.exp(-26 * safeDt) : kPos;
+      rig.smoothX = THREE.MathUtils.lerp(rig.smoothX, f.x, kPosDyn);
+      rig.smoothY = THREE.MathUtils.lerp(rig.smoothY, f.y, kPosDyn);
+      rig.smoothZ = THREE.MathUtils.lerp(rig.smoothZ, f.z, kPosDyn);
+      rig.smoothFacing = lerpAngle(rig.smoothFacing, targetFacing, 1 - Math.exp((f.launched ? -9 : -15.5) * safeDt));
     }
   }
 
@@ -1071,14 +1076,20 @@ export function updateFighterRig(
   const localFwd = f.vx * fwdX + f.vz * fwdZ;
   const localSide = f.vx * rightX + f.vz * rightZ;
 
-  // Sin espada, los golpes básicos forman combos variados
+  // Contador de golpes/impactos para variar combos y reacciones en TODOS los estilos
   if (f.animState !== rig.lastState) {
-    if (f.animState === 'attack_slash') rig.attackCount++;
+    if (
+      f.animState === 'attack_slash' ||
+      f.animState === 'attack_thrust' ||
+      f.animState === 'attack_flurry'
+    ) {
+      rig.attackCount++;
+    }
     if (f.animState === 'hit') rig.hitCount++;
     rig.lastState = f.animState;
   }
   const unarmed = rig.weaponStyle === 'none' || rig.weaponStyle === 'gauntlets';
-  const combo = ['attack_cross', 'attack_slash', 'attack_kick', 'attack_uppercut'] as const;
+  const combo = ['attack_cross', 'attack_slash', 'attack_kick', 'attack_uppercut', 'attack_knee'] as const;
   const shown = unarmed && f.animState === 'attack_slash' ? combo[rig.attackCount % combo.length] : f.animState;
   rig.shownState = shown;
 
@@ -1962,46 +1973,265 @@ export function updateFighterRig(
     leftLegX = pose.llx ?? 0; leftKneeX = pose.lkx ?? 0; rightLegX = pose.rlx ?? 0; rightKneeX = pose.rkx ?? 0;
   }
 
-  // Estilo de pelea según el arma
-  const striking = f.animState === 'attack_slash' || f.animState === 'attack_thrust' || f.animState === 'shoot';
+  // Coreografía de pelea en 3 tiempos (anticipación -> golpe explosivo -> recuperación) según cada arma
+  const striking =
+    f.animState === 'attack_slash' ||
+    f.animState === 'attack_thrust' ||
+    f.animState === 'attack_flurry' ||
+    f.animState === 'shoot';
   let wristX = 0;
   let wristZ = 0;
   if (striking) {
     const p = animProgress;
-    // Las armas nuevas comparten estilo de pelea con la más parecida
-    const like: Record<string, string> = { hammer: 'katana', axe: 'scythe', club: 'katana', trident: 'spear', rapier: 'spear', claws: 'daggers', sickles: 'daggers', whip: 'staff', fan: 'scythe', bow: 'pistols' };
-    const w = like[rig.weaponStyle] ?? rig.weaponStyle;
     const hit = Math.sin(p * Math.PI);
+    const snap = THREE.MathUtils.smoothstep(p, 0.22, 0.56);
+    const step = rig.attackCount % 3;
+    const w = rig.weaponStyle;
+
     if (w === 'pistols') {
-      // Apunta con ambas y el retroceso alterna
       const kickL = Math.max(0, Math.sin(elapsed * 34));
       const kickR = Math.max(0, -Math.sin(elapsed * 34));
-      leftArmX = -1.55 - kickL * 0.28; rightArmX = -1.55 - kickR * 0.28;
-      leftElbowX = -0.12; rightElbowX = -0.12; leftArmZ = 0.08; rightArmZ = -0.08;
-      torsoRotY = 0; torsoRotX = -0.06; wristX = -(kickL + kickR) * 0.35;
-    } else if (w === 'daggers') {
-      // Puñaladas veloces y cruzadas
-      const s = Math.sin(elapsed * 30);
-      rightArmX = -1.2 - Math.max(0, s) * 0.55; rightElbowX = -1.4 + Math.max(0, s) * 1.3;
-      leftArmX = -1.2 - Math.max(0, -s) * 0.55; leftElbowX = -1.4 + Math.max(0, -s) * 1.3;
-      torsoRotY = s * 0.35; torsoRotX = 0.28; bodyY = -0.14; leftKneeX = 0.7; rightKneeX = 0.6; wristZ = s * 0.6;
+      leftArmX = -1.55 - kickL * 0.26;
+      rightArmX = -1.55 - kickR * 0.26;
+      leftElbowX = -0.14;
+      rightElbowX = -0.14;
+      leftArmZ = 0.08;
+      rightArmZ = -0.08;
+      torsoRotY = 0;
+      torsoRotX = -0.06;
+      wristX = -(kickL + kickR) * 0.34;
+    } else if (w === 'bow') {
+      const draw = p < 0.55 ? p / 0.55 : Math.max(0, 1 - (p - 0.55) / 0.22);
+      leftArmX = -1.52;
+      leftElbowX = -0.08;
+      leftArmZ = 0.14;
+      rightArmX = THREE.MathUtils.lerp(-1.45, -1.56, draw);
+      rightElbowX = THREE.MathUtils.lerp(-0.4, -1.68, draw);
+      rightArmZ = -0.12 - draw * 0.28;
+      torsoRotY = -0.58;
+      chestRotY = -0.25;
+      headRotY = 0.65;
+      leftLegX = -0.28;
+      rightLegX = 0.28;
+      leftKneeX = 0.22;
+      rightKneeX = 0.22;
+    } else if (w === 'greatsword') {
+      if (step === 0) {
+        // Barrido diagonal pesado a dos manos (hombro -> cadera opuesta)
+        pelvisRotY = THREE.MathUtils.lerp(-0.35, 0.42, snap);
+        torsoRotY = THREE.MathUtils.lerp(-0.78, 0.88, snap);
+        chestRotY = THREE.MathUtils.lerp(-0.45, 0.52, snap);
+        torsoRotX = 0.16 + hit * 0.22;
+        rightArmX = THREE.MathUtils.lerp(-2.65, -0.75, snap);
+        rightArmZ = THREE.MathUtils.lerp(-0.68, 0.72, snap);
+        rightElbowX = THREE.MathUtils.lerp(-0.92, -0.12, snap);
+        leftArmX = THREE.MathUtils.lerp(-2.2, -0.82, snap);
+        leftArmZ = THREE.MathUtils.lerp(0.28, 0.45, snap);
+        leftElbowX = THREE.MathUtils.lerp(-1.05, -0.45, snap);
+        wristZ = THREE.MathUtils.lerp(0.55, -0.85, snap);
+      } else if (step === 1) {
+        // Revés ascendente devastador
+        pelvisRotY = THREE.MathUtils.lerp(0.32, -0.42, snap);
+        torsoRotY = THREE.MathUtils.lerp(0.75, -0.82, snap);
+        chestRotY = THREE.MathUtils.lerp(0.42, -0.48, snap);
+        torsoRotX = 0.24 - hit * 0.34;
+        rightArmX = THREE.MathUtils.lerp(-0.45, -2.5, snap);
+        rightArmZ = THREE.MathUtils.lerp(0.78, -0.62, snap);
+        rightElbowX = THREE.MathUtils.lerp(-0.55, -0.18, snap);
+        leftArmX = THREE.MathUtils.lerp(-0.55, -1.9, snap);
+        leftElbowX = -0.82;
+        wristZ = THREE.MathUtils.lerp(-0.75, 0.65, snap);
+      } else {
+        // Tajazo vertical descendente pesado
+        torsoRotX = THREE.MathUtils.lerp(-0.34, 0.48, snap);
+        chestRotX = THREE.MathUtils.lerp(-0.2, 0.28, snap);
+        rightArmX = THREE.MathUtils.lerp(-2.85, -0.62, snap);
+        leftArmX = THREE.MathUtils.lerp(-2.72, -0.7, snap);
+        rightElbowX = THREE.MathUtils.lerp(-0.48, -0.15, snap);
+        leftElbowX = THREE.MathUtils.lerp(-0.55, -0.28, snap);
+        rightArmZ = -0.18;
+        leftArmZ = 0.22;
+        bodyY = THREE.MathUtils.lerp(0.14, -0.16, snap);
+      }
+      leftLegX = -0.42 * hit;
+      rightLegX = 0.38 * hit;
+      leftKneeX = 0.42 * hit;
+      rightKneeX = 0.32 * hit;
     } else if (w === 'katana') {
-      // Desenvaine a dos manos: de la cadera a un tajo diagonal
-      const cut = THREE.MathUtils.smoothstep(p, 0.3, 0.6);
-      rightArmX = THREE.MathUtils.lerp(-0.4, -1.9, cut); leftArmX = rightArmX * 0.85;
-      rightArmZ = THREE.MathUtils.lerp(0.7, -0.9, cut); leftArmZ = THREE.MathUtils.lerp(-0.2, -0.55, cut);
-      rightElbowX = -0.35; leftElbowX = -0.7; torsoRotY = THREE.MathUtils.lerp(-0.8, 0.7, cut);
-      bodyY = -0.12 * hit; leftLegX = -0.6; rightLegX = 0.45; leftKneeX = 0.75; wristZ = THREE.MathUtils.lerp(0.9, -0.9, cut);
-    } else if (w === 'spear') {
-      const thrust = THREE.MathUtils.smoothstep(p, 0.25, 0.55);
-      rightArmX = THREE.MathUtils.lerp(-0.2, -1.55, thrust); rightElbowX = THREE.MathUtils.lerp(-1.7, -0.05, thrust);
-      leftArmX = -1.3; leftElbowX = -0.5; torsoRotY = THREE.MathUtils.lerp(-0.55, 0.35, thrust);
-      leftLegX = -0.75 * thrust; rightLegX = 0.55 * thrust; leftKneeX = 0.8 * thrust; wristX = 1.0 * thrust;
-    } else if (w === 'staff') {
-      rightArmX = -1.5; rightElbowX = -0.5; leftArmX = -1.0; leftElbowX = -1.0; wristZ = p * Math.PI * 4;
-    } else if (w === 'scythe') {
-      torsoRotY = THREE.MathUtils.lerp(-1.3, 1.3, p); pelvisRotY = torsoRotY * 0.4;
-      rightArmX = -1.4; leftArmX = -1.2; rightArmZ = -0.4; leftArmZ = -0.3; rightElbowX = -0.2; leftElbowX = -0.4; wristZ = -hit * 1.2;
+      if (step === 0) {
+        // Iaijutsu: desenfundado bajo desde la cadera a tajo diagonal fugaz
+        const cut = THREE.MathUtils.smoothstep(p, 0.24, 0.52);
+        rightArmX = THREE.MathUtils.lerp(-0.38, -2.05, cut);
+        leftArmX = THREE.MathUtils.lerp(-0.58, -1.62, cut);
+        rightArmZ = THREE.MathUtils.lerp(0.75, -0.92, cut);
+        leftArmZ = THREE.MathUtils.lerp(0.18, -0.48, cut);
+        rightElbowX = THREE.MathUtils.lerp(-1.28, -0.18, cut);
+        leftElbowX = -0.72;
+        torsoRotY = THREE.MathUtils.lerp(-0.92, 0.82, cut);
+        chestRotY = THREE.MathUtils.lerp(-0.38, 0.48, cut);
+        bodyY = -0.14 * hit;
+        leftLegX = -0.58 * hit;
+        rightLegX = 0.45 * hit;
+        leftKneeX = 0.68 * hit;
+        wristZ = THREE.MathUtils.lerp(0.95, -0.95, cut);
+      } else if (step === 1) {
+        // Corte horizontal limpio a la altura del pecho
+        const cut = THREE.MathUtils.smoothstep(p, 0.18, 0.54);
+        torsoRotY = THREE.MathUtils.lerp(0.78, -0.9, cut);
+        pelvisRotY = torsoRotY * 0.4;
+        rightArmX = -1.38;
+        rightArmZ = THREE.MathUtils.lerp(-0.95, 0.88, cut);
+        rightElbowX = THREE.MathUtils.lerp(-0.68, -0.08, cut);
+        leftArmX = -0.95;
+        leftArmZ = 0.42;
+        leftElbowX = -1.05;
+        wristZ = THREE.MathUtils.lerp(-0.85, 0.85, cut);
+      } else {
+        // Estocada precisa y elegante con katana adelantada
+        const lunge = THREE.MathUtils.smoothstep(p, 0.2, 0.52);
+        torsoRotX = 0.22 * lunge;
+        torsoRotY = -0.35 * lunge;
+        rightArmX = THREE.MathUtils.lerp(-0.5, -1.6, lunge);
+        rightElbowX = THREE.MathUtils.lerp(-1.5, -0.06, lunge);
+        leftArmX = 0.28 * lunge;
+        leftElbowX = -0.95;
+        leftLegX = -0.62 * lunge;
+        rightLegX = 0.52 * lunge;
+        leftKneeX = 0.68 * lunge;
+        wristX = 0.72 * lunge;
+      }
+    } else if (w === 'dual_blades') {
+      if (f.animState === 'attack_flurry' || step === 2) {
+        // Corte en X doble con ambas hojas cruzándose a toda velocidad
+        const cross = THREE.MathUtils.smoothstep(p, 0.18, 0.58);
+        torsoRotX = 0.28;
+        bodyY = -0.1 * hit;
+        rightArmX = THREE.MathUtils.lerp(-2.25, -0.68, cross);
+        leftArmX = THREE.MathUtils.lerp(-2.15, -0.65, cross);
+        rightArmZ = THREE.MathUtils.lerp(-0.92, 0.68, cross);
+        leftArmZ = THREE.MathUtils.lerp(0.92, -0.68, cross);
+        rightElbowX = THREE.MathUtils.lerp(-0.88, -0.18, cross);
+        leftElbowX = THREE.MathUtils.lerp(-0.88, -0.18, cross);
+        wristZ = THREE.MathUtils.lerp(0.7, -0.7, cross);
+      } else {
+        // Cortes alternados ágiles (hoja derecha -> hoja izquierda)
+        const dir = step === 0 ? 1 : -1;
+        torsoRotY = THREE.MathUtils.lerp(-0.65 * dir, 0.72 * dir, snap);
+        chestRotY = THREE.MathUtils.lerp(-0.35 * dir, 0.42 * dir, snap);
+        torsoRotX = 0.22;
+        bodyY = -0.08 * hit;
+        rightArmX = step === 0 ? THREE.MathUtils.lerp(-2.2, -0.7, snap) : -0.75;
+        rightArmZ = step === 0 ? THREE.MathUtils.lerp(-0.8, 0.65, snap) : -0.55;
+        leftArmX = step === 1 ? THREE.MathUtils.lerp(-2.2, -0.7, snap) : -0.75;
+        leftArmZ = step === 1 ? THREE.MathUtils.lerp(0.8, -0.65, snap) : 0.55;
+        rightElbowX = step === 0 ? -0.25 : -1.15;
+        leftElbowX = step === 1 ? -0.25 : -1.15;
+        wristZ = dir * (0.65 - snap * 1.25);
+      }
+      leftKneeX = 0.45 * hit;
+      rightKneeX = 0.42 * hit;
+    } else if (w === 'daggers' || w === 'claws' || w === 'sickles') {
+      // Guardia baja felina con cortes rápidos en tijera y látigo de muñeca
+      const phase = p * Math.PI * (f.animState === 'attack_flurry' ? 6 : 3);
+      const s = Math.sin(phase);
+      const c = Math.cos(phase);
+      rightArmX = -1.25 - Math.max(0, s) * 0.62;
+      rightElbowX = -1.35 + Math.max(0, s) * 1.22;
+      leftArmX = -1.25 - Math.max(0, -s) * 0.62;
+      leftElbowX = -1.35 + Math.max(0, -s) * 1.22;
+      rightArmZ = -0.24 + c * 0.28;
+      leftArmZ = 0.24 - c * 0.28;
+      torsoRotY = s * 0.42;
+      chestRotY = s * 0.28;
+      torsoRotX = 0.34;
+      bodyY = -0.18;
+      leftKneeX = 0.68;
+      rightKneeX = 0.58;
+      wristZ = s * 0.72;
+    } else if (w === 'hammer' || w === 'club') {
+      // Martillazo demoledor: elevación lenta -> impacto que hunde rodillas
+      const raise = p < 0.42;
+      if (raise) {
+        const l = p / 0.42;
+        torsoRotX = -0.28 * l;
+        rightArmX = THREE.MathUtils.lerp(-0.9, -2.95, l);
+        leftArmX = THREE.MathUtils.lerp(-0.9, -2.85, l);
+        rightElbowX = -0.42;
+        leftElbowX = -0.48;
+        rightArmZ = -0.18;
+        leftArmZ = 0.22;
+        bodyY = 0.14 * l;
+      } else {
+        const d = THREE.MathUtils.smoothstep(p, 0.42, 0.74);
+        torsoRotX = THREE.MathUtils.lerp(-0.28, 0.56, d);
+        chestRotX = 0.25 * d;
+        rightArmX = THREE.MathUtils.lerp(-2.95, -0.58, d);
+        leftArmX = THREE.MathUtils.lerp(-2.85, -0.68, d);
+        rightElbowX = -0.16;
+        leftElbowX = -0.25;
+        bodyY = THREE.MathUtils.lerp(0.14, -0.24, d);
+        leftKneeX = 0.72 * d;
+        rightKneeX = 0.72 * d;
+        wristX = 0.45 * d;
+      }
+    } else if (w === 'axe' || w === 'scythe') {
+      // Siega amplia girando la cadera 180 grados con el brazo extendido
+      const sweep = step === 0 ? 1 : -1;
+      torsoRotY = THREE.MathUtils.lerp(-1.25 * sweep, 1.25 * sweep, snap);
+      pelvisRotY = torsoRotY * 0.42;
+      chestRotY = torsoRotY * 0.25;
+      rightArmX = -1.42;
+      leftArmX = -1.22;
+      rightArmZ = THREE.MathUtils.lerp(-0.68 * sweep, 0.42 * sweep, snap);
+      leftArmZ = -0.22 * sweep;
+      rightElbowX = -0.22;
+      leftElbowX = -0.45;
+      torsoRotX = 0.16 + hit * 0.14;
+      bodyY = -0.08 * hit;
+      wristZ = -hit * 1.15 * sweep;
+    } else if (w === 'spear' || w === 'trident' || w === 'rapier') {
+      if (f.animState === 'attack_slash' && step === 1) {
+        // Barrido lateral con el asta para despejar el frente
+        torsoRotY = THREE.MathUtils.lerp(-0.85, 0.85, snap);
+        rightArmX = -1.35;
+        rightArmZ = THREE.MathUtils.lerp(-0.85, 0.85, snap);
+        rightElbowX = -0.2;
+        leftArmX = -1.18;
+        leftElbowX = -0.58;
+        wristZ = -0.6 * hit;
+      } else {
+        // Estocada olímpica/marcial de máximo alcance
+        const lunge = THREE.MathUtils.smoothstep(p, 0.18, 0.54);
+        rightArmX = THREE.MathUtils.lerp(-0.45, -1.58, lunge);
+        rightElbowX = THREE.MathUtils.lerp(-1.68, -0.04, lunge);
+        leftArmX = w === 'rapier' ? 0.35 * lunge : -1.28;
+        leftElbowX = w === 'rapier' ? -0.9 : -0.52;
+        torsoRotY = THREE.MathUtils.lerp(-0.62, 0.36, lunge);
+        torsoRotX = 0.24 * lunge;
+        leftLegX = -0.78 * lunge;
+        rightLegX = 0.56 * lunge;
+        leftKneeX = 0.82 * lunge;
+        bodyY = -0.1 * lunge;
+        wristX = 0.92 * lunge;
+      }
+    } else if (w === 'staff' || w === 'whip' || w === 'fan') {
+      if (w === 'staff') {
+        rightArmX = -1.48;
+        rightElbowX = -0.45;
+        leftArmX = -1.05;
+        leftElbowX = -0.92;
+        torsoRotY = THREE.MathUtils.lerp(-0.65, 0.65, snap);
+        wristZ = p * Math.PI * 4;
+      } else {
+        // Látigo / abanico: amplio arco fluido de hombro y muñeca
+        torsoRotY = THREE.MathUtils.lerp(-0.82, 0.88, snap);
+        rightArmX = THREE.MathUtils.lerp(-2.3, -1.05, snap);
+        rightArmZ = THREE.MathUtils.lerp(-0.88, 0.85, snap);
+        rightElbowX = THREE.MathUtils.lerp(-0.95, -0.08, snap);
+        leftArmX = -0.55;
+        leftElbowX = -0.95;
+        wristZ = THREE.MathUtils.lerp(0.85, -0.95, snap);
+      }
     }
   }
   // Muñecas y dedos: la mano se abre al conjurar y se cierra al golpear
@@ -2015,30 +2245,68 @@ export function updateFighterRig(
     });
   });
 
-  // Variantes automáticas: guardia de reposo, reacción al golpe y celebración
+  // Posturas de guardia naturales con respiración y cambio de peso vivo
   if (f.animState === 'idle' && !f.launched && !f.isFlying && speed < 1.5 && !f.statuses.some((x) => x.sourceId === 'breath')) {
-    const stance = rig.seed % 3;
-    const b = Math.sin(elapsed * 2.6 + f.index * 2);
-    chestRotX = b * 0.035;
-    if (stance === 0) {
-      // Guardia de boxeo
+    const b = Math.sin(elapsed * 2.8 + f.index * 2);
+    const sway = Math.sin(elapsed * 1.45 + f.index * 1.7);
+    const w = rig.weaponStyle;
+    chestRotX = b * 0.045;
+    bodyRotZ = sway * 0.032;
+    pelvisRotY = sway * 0.055;
+    if (w === 'katana') {
+      // Guardia iaijutsu: katana baja en el costado, mano izquierda lista
+      bodyY = -0.1 + b * 0.015;
+      torsoRotY = -0.45; headRotY = 0.4;
+      rightArmX = -0.35; rightElbowX = -1.25; rightArmZ = 0.25;
+      leftArmX = -0.72; leftElbowX = -1.55; leftArmZ = 0.12;
+      leftLegX = -0.38; rightLegX = 0.34; leftKneeX = 0.48; rightKneeX = 0.34;
+    } else if (w === 'greatsword' || w === 'hammer' || w === 'axe' || w === 'club' || w === 'scythe') {
+      // Arma pesada apoyada en diagonal con actitud imponente
+      bodyY = -0.04 + b * 0.018;
+      torsoRotY = -0.22; headRotY = 0.18;
+      rightArmX = -1.85; rightElbowX = -1.35; rightArmZ = -0.28;
+      leftArmX = -0.62; leftElbowX = -0.92; leftArmZ = 0.24;
+      leftLegX = -0.28; rightLegX = 0.26; leftKneeX = 0.24; rightKneeX = 0.2;
+    } else if (w === 'dual_blades' || w === 'daggers' || w === 'claws' || w === 'sickles') {
+      // Guardia baja de asesino / doble filo
+      bodyY = -0.18 + b * 0.016;
+      torsoRotX = 0.28; headRotX = -0.22;
+      rightArmX = -0.82; rightElbowX = -1.2; rightArmZ = -0.48;
+      leftArmX = -0.96; leftElbowX = -1.32; leftArmZ = 0.42;
+      leftLegX = -0.62; rightLegX = 0.36; leftKneeX = 0.85; rightKneeX = 0.65;
+    } else if (w === 'spear' || w === 'trident' || w === 'rapier') {
+      // En guardia de esgrima / lanza
+      bodyY = -0.09 + b * 0.014;
+      torsoRotY = -0.48; headRotY = 0.44;
+      rightArmX = -1.12; rightElbowX = -0.92; rightArmZ = -0.12;
+      leftArmX = -0.88; leftElbowX = -1.18; leftArmZ = 0.28;
+      leftLegX = -0.46; rightLegX = 0.38; leftKneeX = 0.56; rightKneeX = 0.42;
+    } else if (w === 'pistols' || w === 'bow') {
+      // Guardia de tirador lista para apuntar
+      bodyY = -0.06 + b * 0.015;
+      torsoRotY = -0.3; headRotY = 0.28;
+      rightArmX = -1.2; rightElbowX = -0.85; rightArmZ = -0.1;
+      leftArmX = -1.08; leftElbowX = -1.05; leftArmZ = 0.16;
+      leftLegX = -0.28; rightLegX = 0.24; leftKneeX = 0.32; rightKneeX = 0.26;
+    } else if (w === 'staff' || w === 'whip' || w === 'fan') {
+      // Guardia fluida de artista marcial con arma larga/flexible
+      bodyY = -0.05 + b * 0.02;
+      torsoRotY = -0.32; headRotY = 0.28;
+      rightArmX = -0.92; rightElbowX = -0.88; rightArmZ = -0.22;
+      leftArmX = -0.84; leftElbowX = -1.25; leftArmZ = 0.25;
+      leftLegX = -0.32; rightLegX = 0.28; leftKneeX = 0.36; rightKneeX = 0.28;
+    } else if (rig.seed % 3 === 1 && w === 'none') {
+      // Brazos cruzados, confiado
+      torsoRotX = -0.08; headRotX = -0.06;
+      leftArmX = -0.55; rightArmX = -0.62; leftElbowX = -1.9; rightElbowX = -1.9;
+      leftArmZ = -0.42; rightArmZ = 0.42;
+    } else {
+      // Guardia de boxeo / artes marciales
       bodyY = -0.07 + b * 0.018;
       torsoRotY = -0.28; headRotY = 0.25;
       leftArmX = -1.05; leftElbowX = -1.55; rightArmX = -0.75; rightElbowX = -1.85;
       leftArmZ = 0.2; rightArmZ = -0.2;
       leftLegX = -0.32; rightLegX = 0.3; leftKneeX = 0.4; rightKneeX = 0.3;
-    } else if (stance === 1 && rig.weaponStyle === 'none') {
-      // Brazos cruzados, confiado
-      torsoRotX = -0.08; headRotX = -0.06;
-      leftArmX = -0.55; rightArmX = -0.62; leftElbowX = -1.9; rightElbowX = -1.9;
-      leftArmZ = -0.42; rightArmZ = 0.42;
-    } else if (stance === 2) {
-      // Agazapado, listo para saltar
-      bodyY = -0.18 + b * 0.015;
-      torsoRotX = 0.36; headRotX = -0.3;
-      leftArmX = -0.35; rightArmX = 0.25; leftElbowX = -1.0; rightElbowX = -0.8;
-      leftArmZ = 0.45; rightArmZ = -0.45;
-      leftLegX = -0.75; rightLegX = 0.2; leftKneeX = 1.05; rightKneeX = 0.85;
     }
   } else if (f.animState === 'hit' && !f.launched) {
     const snap = Math.sin(animProgress * Math.PI);
@@ -2063,52 +2331,102 @@ export function updateFighterRig(
     leftLegX = -(1 - hop) * 0.28; rightLegX = -(1 - hop) * 0.28;
   }
 
-  // Banking/leaning dinámico en vuelo y lanzamientos
+  // Banking, leaning y volteretas aéreas dinámicas estilo Dragon Ball al salir despedido
   if (f.launched) {
-    bodyRotX = THREE.MathUtils.clamp(-f.vy * 0.042, -0.82, 0.82);
-    bodyRotZ += THREE.MathUtils.clamp(-localSide * 0.028, -0.35, 0.35);
-    leftKneeX = 0.45;
-    rightKneeX = 0.25;
+    const hLaunch = Math.hypot(f.vx, f.vz);
+    if (hLaunch > 11) {
+      // Lanzamiento violento: giro hacia atrás arqueado con brazos/piernas fluyendo por la inercia
+      const spinRate = Math.min(13.5, 4.5 + hLaunch * 0.28);
+      bodyRotX = -elapsed * spinRate + (f.index % 2 === 0 ? 0.3 : -0.3);
+      bodyRotZ = Math.sin(elapsed * 7.5 + f.index) * 0.52 + THREE.MathUtils.clamp(-localSide * 0.035, -0.45, 0.45);
+      torsoRotX = -0.38;
+      chestRotX = -0.28;
+      headRotX = -0.42;
+      leftArmX = -1.65 + Math.sin(elapsed * 16) * 0.35;
+      rightArmX = -1.35 - Math.sin(elapsed * 16) * 0.35;
+      leftArmZ = 0.72;
+      rightArmZ = -0.72;
+      leftElbowX = -0.45;
+      rightElbowX = -0.45;
+      leftLegX = -0.35 + Math.cos(elapsed * 14) * 0.3;
+      rightLegX = 0.45 - Math.cos(elapsed * 14) * 0.3;
+      leftKneeX = 0.65;
+      rightKneeX = 0.35;
+      capeRotX = 1.45;
+    } else {
+      bodyRotX = THREE.MathUtils.clamp(-f.vy * 0.055, -1.05, 0.95);
+      bodyRotZ += THREE.MathUtils.clamp(-localSide * 0.035, -0.42, 0.42);
+      torsoRotX = -0.24;
+      leftArmZ = 0.48;
+      rightArmZ = -0.48;
+      leftKneeX = 0.52;
+      rightKneeX = 0.28;
+      capeRotX = 1.15;
+    }
   } else if (f.isFlying && f.animState !== 'ko') {
-    bodyRotX += THREE.MathUtils.clamp(localFwd * 0.028, -0.22, 0.36);
-    bodyRotZ += THREE.MathUtils.clamp(-localSide * 0.032, -0.32, 0.32);
+    bodyRotX += THREE.MathUtils.clamp(localFwd * 0.034, -0.26, 0.46);
+    bodyRotZ += THREE.MathUtils.clamp(-localSide * 0.04, -0.4, 0.4);
     if (f.animState === 'idle' || f.animState === 'run') {
-      leftLegX = 0.28;
-      rightLegX = 0.1;
+      const hover = Math.sin(elapsed * 3.8 + f.index);
+      bodyY += hover * 0.055;
+      leftLegX = 0.28 + hover * 0.04;
+      rightLegX = 0.1 - hover * 0.04;
       leftKneeX = 0.48;
       rightKneeX = 0.24;
     }
   }
 
-  rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, bodyY, k);
-  rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(rig.bodyGroup.rotation.x, bodyRotX, k);
-  rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, bodyRotZ, k);
-  rig.pelvisBone.rotation.y = THREE.MathUtils.lerp(rig.pelvisBone.rotation.y, pelvisRotY, k);
-  rig.torso.rotation.x = THREE.MathUtils.lerp(rig.torso.rotation.x, torsoRotX, k);
-  rig.torso.rotation.y = THREE.MathUtils.lerp(rig.torso.rotation.y, torsoRotY, k);
-  rig.torso.rotation.z = THREE.MathUtils.lerp(rig.torso.rotation.z, torsoRotZ, k);
-  rig.chestBone.rotation.x = THREE.MathUtils.lerp(rig.chestBone.rotation.x, chestRotX, k);
-  rig.chestBone.rotation.y = THREE.MathUtils.lerp(rig.chestBone.rotation.y, chestRotY, k);
-  rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, headRotX, k);
-  rig.headGroup.rotation.y = THREE.MathUtils.lerp(rig.headGroup.rotation.y, headRotY, k);
-  rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, leftArmX, k);
-  rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, rightArmX, k);
-  rig.leftArm.rotation.z = THREE.MathUtils.lerp(rig.leftArm.rotation.z, leftArmZ, k);
-  rig.rightArm.rotation.z = THREE.MathUtils.lerp(rig.rightArm.rotation.z, rightArmZ, k);
-  rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, leftElbowX, k);
-  rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, rightElbowX, k);
-  rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, leftLegX, k);
-  rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, rightLegX, k);
-  rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, leftKneeX, k);
-  rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, rightKneeX, k);
-  rig.leftAnkle.rotation.x = THREE.MathUtils.lerp(rig.leftAnkle.rotation.x, leftAnkleX, k);
-  rig.rightAnkle.rotation.x = THREE.MathUtils.lerp(rig.rightAnkle.rotation.x, rightAnkleX, k);
+  // Acción superpuesta jerárquica: cadera -> columna -> pecho -> extremidades -> cabeza -> capa
+  // (elimina la sensación tiesa de mover todas las articulaciones a la vez)
+  const isExplosive =
+    striking ||
+    f.animState === 'dodge' ||
+    f.animState === 'hit' ||
+    f.animState === 'attack_cross' ||
+    f.animState === 'attack_kick' ||
+    f.animState === 'attack_uppercut' ||
+    f.animState === 'attack_hammer' ||
+    f.animState === 'attack_knee' ||
+    f.animState === 'attack_axekick' ||
+    f.animState === 'warp_strike';
+  const kPelvis = 1 - Math.exp((isExplosive ? -24 : -15) * safeDt);
+  const kTorso = 1 - Math.exp((isExplosive ? -19 : -12.5) * safeDt);
+  const kChest = 1 - Math.exp((isExplosive ? -16.5 : -10.5) * safeDt);
+  const kLimb = 1 - Math.exp((isExplosive ? -26 : -13) * safeDt);
+  const kExtrem = 1 - Math.exp((isExplosive ? -29 : -14.5) * safeDt);
+  const kHead = 1 - Math.exp((f.animState === 'hit' ? -22 : -10.5) * safeDt);
+  const kBody = f.launched ? 1 - Math.exp(-20 * safeDt) : kPelvis;
+  const kCape = 1 - Math.exp(-7.2 * safeDt);
+
+  rig.bodyGroup.position.y = THREE.MathUtils.lerp(rig.bodyGroup.position.y, bodyY, kBody);
+  rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(rig.bodyGroup.rotation.x, bodyRotX, kBody);
+  rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, bodyRotZ, kBody);
+  rig.pelvisBone.rotation.y = THREE.MathUtils.lerp(rig.pelvisBone.rotation.y, pelvisRotY, kPelvis);
+  rig.torso.rotation.x = THREE.MathUtils.lerp(rig.torso.rotation.x, torsoRotX, kTorso);
+  rig.torso.rotation.y = THREE.MathUtils.lerp(rig.torso.rotation.y, torsoRotY, kTorso);
+  rig.torso.rotation.z = THREE.MathUtils.lerp(rig.torso.rotation.z, torsoRotZ, kTorso);
+  rig.chestBone.rotation.x = THREE.MathUtils.lerp(rig.chestBone.rotation.x, chestRotX, kChest);
+  rig.chestBone.rotation.y = THREE.MathUtils.lerp(rig.chestBone.rotation.y, chestRotY, kChest);
+  rig.headGroup.rotation.x = THREE.MathUtils.lerp(rig.headGroup.rotation.x, headRotX, kHead);
+  rig.headGroup.rotation.y = THREE.MathUtils.lerp(rig.headGroup.rotation.y, headRotY, kHead);
+  rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, leftArmX, kLimb);
+  rig.rightArm.rotation.x = THREE.MathUtils.lerp(rig.rightArm.rotation.x, rightArmX, kLimb);
+  rig.leftArm.rotation.z = THREE.MathUtils.lerp(rig.leftArm.rotation.z, leftArmZ, kLimb);
+  rig.rightArm.rotation.z = THREE.MathUtils.lerp(rig.rightArm.rotation.z, rightArmZ, kLimb);
+  rig.leftElbow.rotation.x = THREE.MathUtils.lerp(rig.leftElbow.rotation.x, leftElbowX, kExtrem);
+  rig.rightElbow.rotation.x = THREE.MathUtils.lerp(rig.rightElbow.rotation.x, rightElbowX, kExtrem);
+  rig.leftLeg.rotation.x = THREE.MathUtils.lerp(rig.leftLeg.rotation.x, leftLegX, kLimb);
+  rig.rightLeg.rotation.x = THREE.MathUtils.lerp(rig.rightLeg.rotation.x, rightLegX, kLimb);
+  rig.leftKnee.rotation.x = THREE.MathUtils.lerp(rig.leftKnee.rotation.x, leftKneeX, kExtrem);
+  rig.rightKnee.rotation.x = THREE.MathUtils.lerp(rig.rightKnee.rotation.x, rightKneeX, kExtrem);
+  rig.leftAnkle.rotation.x = THREE.MathUtils.lerp(rig.leftAnkle.rotation.x, leftAnkleX, kExtrem);
+  rig.rightAnkle.rotation.x = THREE.MathUtils.lerp(rig.rightAnkle.rotation.x, rightAnkleX, kExtrem);
   if (rig.cape) {
-    rig.cape.rotation.x = THREE.MathUtils.lerp(rig.cape.rotation.x, capeRotX, k);
+    rig.cape.rotation.x = THREE.MathUtils.lerp(rig.cape.rotation.x, capeRotX, kCape);
     rig.cape.rotation.z = THREE.MathUtils.lerp(
       rig.cape.rotation.z,
-      Math.sin(elapsed * (3.5 + speed * 0.45)) * (0.04 + Math.min(0.14, speed * 0.012)) - torsoRotY * 0.18,
-      k
+      Math.sin(elapsed * (3.5 + speed * 0.45)) * (0.04 + Math.min(0.16, speed * 0.013)) - torsoRotY * 0.22,
+      kCape
     );
   }
 }

@@ -178,7 +178,7 @@ export type BattleRuleMode = 'original' | 'balanced';
 
 export type BattleMode = '1v1' | '2v2' | 'ffa' | 'boss_raid' | 'survival';
 
-export type CameraMode = 'dynamic' | 'side' | 'overhead' | 'free';
+export type CameraMode = 'dynamic' | 'dynamic_action' | 'dynamic_aerial' | 'overhead' | 'free';
 
 export interface CharacterStats {
   health: number;
@@ -313,7 +313,19 @@ export interface ArenaHazardConfig {
 export interface ArenaDefinition {
   id: string;
   name: string;
-  theme: 'colosseum' | 'ruined_city' | 'forest' | 'desert' | 'inferno' | 'futuristic' | 'tournament' | 'night_city' | 'collapsing_planet';
+  theme:
+    | 'colosseum'
+    | 'ruined_city'
+    | 'forest'
+    | 'desert'
+    | 'inferno'
+    | 'futuristic'
+    | 'tournament'
+    | 'night_city'
+    | 'collapsing_planet'
+    | 'sky_citadel'
+    | 'frozen_abyss'
+    | 'dojo_temple';
   description: string;
   radius: number;
   skyColor: string;
@@ -586,6 +598,7 @@ export type FighterAnimState =
   | 'victory';
 
 export type AIStateName =
+  | 'PROBE'
   | 'APPROACH'
   | 'RETREAT'
   | 'STRAFE'
@@ -611,6 +624,14 @@ export interface FighterMetrics {
   aiDecisionCounts: Record<string, number>;
 }
 
+export interface AIPlanRuntime {
+  kind: 'stun_rush_slam' | 'bait_counter' | 'pillar_corner' | 'pressure_finisher';
+  step: number; // 0, 1, 2
+  expiresAt: number;
+  label: string;
+  targetAbilityId?: string;
+}
+
 export interface FighterRuntime {
   flee?: { reason: 'transform' | 'heal'; remaining: number } | null;
   transformFleeStageId?: string;
@@ -619,6 +640,20 @@ export interface FighterRuntime {
   chasing?: boolean;
   grab?: { propId: number; phase: 'approach' | 'lift'; time: number; hpAtStart: number } | null;
   throwCooldown?: number;
+  aiReadiness?: number;
+  aiReadinessAnnounced?: boolean;
+  aiExchanges?: number;
+  aiMoveMemory?: Record<string, number>;
+  aiMoveMemoryAnnounced?: string[];
+  aiPlan?: AIPlanRuntime | null;
+  aiPlanCooldown?: number;
+  aiCounterReady?: { until: number; targetIndex: number; reason: string } | null;
+  aiFlightUntil?: number;
+  aiFlightCooldown?: number;
+  aiLastComboHitAt?: number;
+  aiCloseLossScore?: number;
+  aiCoverSeekingUntil?: number;
+  aiLastShiftAt?: number;
   index: number;
   team: number;
   definition: CharacterDefinition;
@@ -718,6 +753,7 @@ export interface BattleEvent {
   isCrit?: boolean;
   isWeakness?: boolean;
   isResisted?: boolean;
+  badge?: string;
 }
 
 export interface VFXTrigger {
@@ -828,7 +864,7 @@ export interface BattleSnapshot {
   summons: SummonRuntime[];
   pillars: ArenaPillarRuntime[];
   props: import('../core/Props').PropRuntime[];
-  intensityPhase: 'warmup' | 'escalation' | 'climax';
+  intensityPhase: 'tanteo' | 'warmup' | 'escalation' | 'climax';
   powerUnlockPct: number; // 0..100
   hitStopActive: boolean;
   slowMoActive: boolean;

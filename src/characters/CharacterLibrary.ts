@@ -4,8 +4,7 @@ import type { ArenaDefinition, BattleRecord, CharacterDefinition, TournamentStat
 import { validateAndNormalizeCharacter, validateArenaJson } from './CharacterValidator';
 
 const STORAGE_KEYS = {
-  characters: 'uba_characters_v2',
-  legacyCharacters: 'uba_characters_v1',
+  characters: 'uba_characters_v4',
   arenas: 'uba_arenas_v1',
   history: 'uba_history_v1',
   tournaments: 'uba_tournaments_v1',
@@ -15,26 +14,11 @@ export function loadCharactersFromStorage(): CharacterDefinition[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.characters);
     if (!raw) {
-      // Migrar personajes personalizados creados en v1 sin perder las mejoras de los predefinidos
-      const legacyRaw = localStorage.getItem(STORAGE_KEYS.legacyCharacters);
-      const merged = [...DEFAULT_CHARACTERS];
-      if (legacyRaw) {
-        const legacyParsed = JSON.parse(legacyRaw);
-        if (Array.isArray(legacyParsed)) {
-          const defaultIds = new Set(DEFAULT_CHARACTERS.map((c) => c.id));
-          for (const item of legacyParsed) {
-            const res = validateAndNormalizeCharacter(item);
-            if (res.ok && res.data && !defaultIds.has(res.data.id)) {
-              merged.push(res.data);
-            }
-          }
-        }
-      }
-      saveCharactersToStorage(merged);
-      return merged;
+      saveCharactersToStorage(DEFAULT_CHARACTERS);
+      return [...DEFAULT_CHARACTERS];
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return [...DEFAULT_CHARACTERS];
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
     const valid: CharacterDefinition[] = [];
     const seenIds = new Set<string>();
     for (const item of parsed) {
@@ -44,18 +28,7 @@ export function loadCharactersFromStorage(): CharacterDefinition[] {
         seenIds.add(res.data.id);
       }
     }
-    let added = false;
-    for (const def of DEFAULT_CHARACTERS) {
-      if (!seenIds.has(def.id)) {
-        valid.push(def);
-        seenIds.add(def.id);
-        added = true;
-      }
-    }
-    if (added) {
-      saveCharactersToStorage(valid);
-    }
-    return valid.length > 0 ? valid : [...DEFAULT_CHARACTERS];
+    return valid;
   } catch {
     return [...DEFAULT_CHARACTERS];
   }

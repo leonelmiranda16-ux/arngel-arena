@@ -55,6 +55,13 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
   baldosa: () => kit([box(0.7, 0.04, 0.5), '#5a5f6b', 0, 0.02]),
   brasa: () => kit([rock(0.11), '#ff6a1a', 0, 0.04]),
   luz: () => kit([box(0.9, 0.04, 0.12), '#3df2ff', 0, 0.03]),
+  cerezo: () => kit([cyl(0.28, 0.44, 2.8), '#51372c', 0, 1.4], [rock(1.9), '#f9a8d4', 0, 4.1], [rock(1.3), '#f472b6', 1.1, 3.6], [rock(1.15), '#fbcfe8', -1.0, 3.8]),
+  torii: () => kit([cyl(0.22, 0.26, 4.8), '#b91c1c', -1.6, 2.4], [cyl(0.22, 0.26, 4.8), '#b91c1c', 1.6, 2.4], [box(4.8, 0.48, 0.48), '#b91c1c', 0, 4.7], [box(5.2, 0.22, 0.7), '#1c1917', 0, 5.05], [box(3.8, 0.28, 0.3), '#b91c1c', 0, 3.6]),
+  farol: () => kit([box(0.5, 0.9, 0.5), '#57534e', 0, 0.45], [cyl(0.18, 0.22, 1.4), '#78716c', 0, 1.5], [box(0.46, 0.46, 0.46), '#fde68a', 0, 2.45], [cone(0.55, 0.5, 4), '#44403c', 0, 2.95]),
+  hielo: () => kit([new THREE.OctahedronGeometry(1).scale(0.85, 3.2, 0.85), '#bae6fd', 0, 2.7], [new THREE.OctahedronGeometry(0.65).scale(0.65, 2.1, 0.65), '#38bdf8', 1.1, 1.4]),
+  aurora: () => kit([box(0.5, 0.05, 0.5), '#7dd3fc', 0, 0.03]),
+  nube_pilar: () => kit([cyl(0.6, 0.85, 7, 8), '#e6dfd3', 0, 3.5], [box(1.7, 0.45, 1.7), '#eab308', 0, 7.1]),
+  petalo: () => kit([box(0.16, 0.02, 0.12), '#fbcfe8', 0, 0.02]),
 };
 
 /** nombre del modelo, cantidad, distancia desde el borde (mínima, máxima), escala mínima y máxima */
@@ -70,6 +77,9 @@ const THEMES: Record<ArenaDefinition['theme'], { outer: Layer[]; floor: Layer[] 
   desert: { outer: [['meseta', 55, 16, 55, 0.7, 2], ['cactus', 90, 7, 30, 0.6, 1.4], ['roca', 140, 6, 35, 0.5, 2]], floor: [['guijarro', 700, 0, 0, 0.4, 1.4], ['hierba', 120, 0, 0, 0.4, 0.8]] },
   inferno: { outer: [['aguja', 140, 9, 48, 0.6, 1.9], ['roca', 160, 6, 30, 0.6, 2]], floor: [['brasa', 650, 0, 0, 0.5, 1.6], ['guijarro', 400, 0, 0, 0.6, 1.5]] },
   collapsing_planet: { outer: [['cristal', 110, 9, 48, 0.6, 2], ['aguja', 60, 14, 50, 0.6, 1.6], ['roca', 200, 6, 40, 0.8, 3]], floor: [['guijarro', 600, 0, 0, 0.6, 2], ['brasa', 200, 0, 0, 0.6, 1.4]] },
+  sky_citadel: { outer: [['nube_pilar', 36, 9, 34, 0.7, 1.6], ['estandarte', 28, 7, 16, 1, 1.4], ['antorcha', 24, 6, 9, 1, 1.2]], floor: [['baldosa', 380, 0, 0, 0.6, 1.4], ['guijarro', 180, 0, 0, 0.4, 0.9]] },
+  frozen_abyss: { outer: [['hielo', 120, 8, 42, 0.7, 1.9], ['roca', 140, 6, 28, 0.6, 2.0]], floor: [['aurora', 240, 0, 0, 0.6, 1.7], ['guijarro', 360, 0, 0, 0.5, 1.3]] },
+  dojo_temple: { outer: [['cerezo', 130, 8, 36, 0.75, 1.65], ['torii', 16, 12, 24, 0.9, 1.2], ['farol', 28, 6, 10, 0.95, 1.2], ['pino', 90, 22, 48, 0.8, 1.6]], floor: [['petalo', 750, 0, 0, 0.7, 1.6], ['baldosa', 260, 0, 0, 0.6, 1.4]] },
 };
 
 /** Las piezas pegadas a la cámara se encogen para no taparla */
@@ -106,7 +116,7 @@ export class ArenaScatter {
     for (const c of arena.id) seed = (seed * 31 + c.charCodeAt(0)) % 2147483647;
     const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     const theme = THEMES[arena.theme] ?? THEMES.colosseum;
-    const night = ['night_city', 'futuristic', 'inferno', 'collapsing_planet'].includes(arena.theme);
+    const night = ['night_city', 'futuristic', 'inferno', 'collapsing_planet', 'frozen_abyss', 'dojo_temple'].includes(arena.theme);
     const glow = night ? 0.9 : 0.15;
     const shirts = ['#ef4444', '#3b82f6', '#facc15', '#22c55e', '#a855f7', '#f8fafc'];
 

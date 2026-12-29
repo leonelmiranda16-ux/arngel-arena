@@ -108,7 +108,18 @@ type CommentaryContext = {
   stage?: number;
   bossPhase?: number;
   ringOut?: boolean;
-  tactic?: 'transform' | 'heal' | 'breath' | 'throw';
+  tactic?:
+    | 'transform'
+    | 'heal'
+    | 'breath'
+    | 'throw'
+    | 'deflect'
+    | 'read_move'
+    | 'retreat_cover'
+    | 'break_cover'
+    | 'improvise'
+    | 'plan_broken'
+    | 'bait_trap';
   variant?: number;
 };
 
@@ -152,6 +163,59 @@ export function buildCommentaryLine(
       if (context.tactic === 'throw') {
         const thing = ({ building: 'un edificio entero', house: 'una casa', car: 'un auto', rock: 'una roca', tree: 'un árbol', crate: 'una caja' } as Record<string, string>)[context.abilityName ?? ''] ?? 'algo';
         return say(3, `¡${a} está levantando ${thing}!`, `¡No puede ser! ¡${a} agarra ${thing}!`);
+      }
+      if (context.tactic === 'deflect') {
+        return say(
+          3,
+          `${t} desvía el golpe sin esfuerzo.`,
+          `¡Ni se inmutó! ${t} frena el tanteo con facilidad.`,
+          `¡Demasiado flojo! ${t} lo desvía como si nada.`
+        );
+      }
+      if (context.tactic === 'read_move') {
+        return say(
+          4,
+          `¡Ya le leyó el truco a ${t}!`,
+          `¡${a} ya se sabe ${context.abilityName ?? 'ese ataque'} de memoria!`,
+          `¡Demasiado predecible! ${a} lo leyó antes de tiempo.`
+        );
+      }
+      if (context.tactic === 'retreat_cover') {
+        return say(
+          4,
+          `¡${a} entendió que de cerca pierde! Busca cobertura.`,
+          `¡Cambio de plan! ${a} toma distancia hacia los edificios.`,
+          `¡${a} repliega y usa el escenario como escudo!`
+        );
+      }
+      if (context.tactic === 'break_cover') {
+        return say(
+          4,
+          `¡${a} le derriba el refugio a ${t}! ¡Sin cobertura!`,
+          `¡Adiós escondite! ${a} arrasa con la cobertura.`,
+          `¡No hay dónde esconderse! ${a} tira abajo el edificio.`
+        );
+      }
+      if (context.tactic === 'improvise') {
+        return say(
+          5,
+          `¡Todo cambió! Lo que le servía a ${t} ya no funciona, ¡tiene que improvisar!`,
+          `¡Las reglas se rompieron! ${t} pierde la lectura sobre ${a}.`
+        );
+      }
+      if (context.tactic === 'plan_broken') {
+        return say(
+          4,
+          `¡${a} le rompió la jugada a ${t}!`,
+          `¡Se le cayó el plan a ${t}! ${a} lo frenó a tiempo.`
+        );
+      }
+      if (context.tactic === 'bait_trap') {
+        return say(
+          4,
+          `¡${t} cayó en la trampa de ${a}!`,
+          `¡Mordió el anzuelo! ${a} lo esperaba.`
+        );
       }
       return null;
     case 'damage':
